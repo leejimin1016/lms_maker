@@ -2,10 +2,18 @@ package com.together.lmsalert.lms.api
 
 import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.auth.WebViewCookieJar
+import com.together.lmsalert.lms.model.LmsAnnouncement
+import com.together.lmsalert.lms.model.LmsAssignment
+import com.together.lmsalert.lms.model.LmsCourse
+import com.together.lmsalert.lms.model.LmsFetchResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+class LmsAuthException(message: String) : Exception(message)
+class LmsHttpException(val code: Int, message: String) : Exception(message)
 
 /**
  * 현재 [LmsConfig.baseUrl]을 기준으로 Canvas/LearningX API를 호출하는 클라이언트.
@@ -13,6 +21,8 @@ import okhttp3.Request
 class LmsApiClient(
     cookieJar: WebViewCookieJar,
 ) {
+    private val json = Json { ignoreUnknownKeys = true }
+
     private val client = OkHttpClient.Builder()
         .cookieJar(cookieJar)
         .followRedirects(false)
@@ -22,35 +32,77 @@ class LmsApiClient(
      * 현재 쿠키 세션이 유효한지 `/api/v1/users/self/profile`로 확인한다.
      */
     suspend fun isSessionValid(): Boolean = withContext(Dispatchers.IO) {
-        val base = LmsConfig.baseUrl
-        if (base.isBlank()) return@withContext false
-        val request = Request.Builder()
-            .url("${base}api/v1/users/self/profile")
-            .get()
-            .build()
-        runCatching {
-            client.newCall(request).execute().use { response ->
-                response.isSuccessful
-            }
-        }.getOrDefault(false)
+        runCatching { fetchCurrentUser() }.isSuccess
     }
 
     /**
-     * 현재 로그인한 사용자의 활성 과목 JSON 원문을 조회한다.
+     * 현재 로그인한 사용자 정보를 조회한다.
      */
-    suspend fun fetchActiveCoursesRaw(): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun fetchCurrentUser(): CanvasUserDto = withContext(Dispatchers.IO) {
+        val body = get("api/v1/users/self/profile")
+        json.decodeFromString<CanvasUserDto>(body)
+    }
+
+    /**
+     * 활성 과목 목록을 조회한다.
+     */
+    suspend fun fetchActiveCourses(): List<LmsCourse> = withContext(Dispatchers.IO) {
+        val body = get("api/v1/courses?enrollment_state=active&per_page=50")
+        json.decodeFromString<List<CanvasCourseDto>>(body).map { it.toModel() }
+    }
+
+    /**
+     * 특정 과목의 과제 목록을 조회한다.
+     */
+    suspend fun fetchAssignments(course: LmsCourse): List<LmsAssignment> = withContext(Dispatchers.IO) {
+        val body = get("api/v1/courses/${course.id}/assignments?include[]=submission&per_page=50")
+        json.decodeFromString<List<CanvasAssignmentDto>>(body).map { it.toModel(course.name) }
+    }
+
+    /**
+     * 활성 과목 전체의 공지사항을 조회한다.
+     */
+    suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> = withContext(Dispatchers.IO) {
+        if (courses.isEmpty()) return@withContext emptyList()
+        val query = courses.joinToString("&") { "context_codes[]=course_${it.id}" }
+        val body = get("api/v1/announcements?$query&per_page=50")
+        val nameMap = courses.associate { it.id to it.name }
+        json.decodeFromString<List<CanvasAnnouncementDto>>(body).map { it.toModel(nameMap) }
+    }
+
+    /**
+     * 사용자, 과목, 과제, 공지를 한 번에 조회한다.
+     */
+    suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
+        val user = fetchCurrentUser()
+        val courses = fetchActiveCourses()
+        val assignments = courses.flatMap { course ->
+            runCatching { fetchAssignments(course) }.getOrDefault(emptyList())
+        }
+        val announcements = runCatching { fetchAnnouncements(courses) }.getOrDefault(emptyList())
+        LmsFetchResult(
+            userName = user.name,
+            courses = courses,
+            assignments = assignments,
+            announcements = announcements,
+        )
+    }
+
+    private fun get(path: String): String {
         val base = LmsConfig.baseUrl
+        if (base.isBlank()) throw LmsAuthException("학교 LMS 주소가 설정되지 않았습니다.")
         val request = Request.Builder()
-            .url("${base}api/v1/courses?enrollment_state=active&per_page=50")
+            .url("$base$path")
             .get()
             .build()
-        runCatching {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("HTTP ${response.code}")
-                }
-                response.body?.string().orEmpty()
+        client.newCall(request).execute().use { response ->
+            if (response.code == 401 || response.code == 302) {
+                throw LmsAuthException("로그인이 필요합니다 (HTTP ${response.code})")
             }
+            if (!response.isSuccessful) {
+                throw LmsHttpException(response.code, "LMS API 오류 (HTTP ${response.code})")
+            }
+            return response.body?.string().orEmpty()
         }
     }
 }

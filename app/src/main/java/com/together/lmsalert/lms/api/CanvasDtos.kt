@@ -1,0 +1,87 @@
+package com.together.lmsalert.lms.api
+
+import com.together.lmsalert.lms.model.LmsAnnouncement
+import com.together.lmsalert.lms.model.LmsAssignment
+import com.together.lmsalert.lms.model.LmsCourse
+import com.together.lmsalert.lms.model.SubmissionState
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import java.time.Instant
+
+@Serializable
+data class CanvasUserDto(
+    val id: Long,
+    val name: String? = null,
+    @SerialName("login_id") val loginId: String? = null,
+    @SerialName("primary_email") val primaryEmail: String? = null,
+)
+
+@Serializable
+data class CanvasCourseDto(
+    val id: Long,
+    val name: String? = null,
+    @SerialName("course_code") val courseCode: String? = null,
+) {
+    fun toModel(): LmsCourse = LmsCourse(
+        id = id,
+        name = name?.takeIf { it.isNotBlank() } ?: "과목 #$id",
+        code = courseCode,
+    )
+}
+
+@Serializable
+data class CanvasSubmissionDto(
+    @SerialName("workflow_state") val workflowState: String? = null,
+    @SerialName("submitted_at") val submittedAt: String? = null,
+    val missing: Boolean? = null,
+) {
+    fun toState(): SubmissionState = when {
+        submittedAt != null || workflowState in setOf("submitted", "graded", "pending_review") -> SubmissionState.SUBMITTED
+        missing == true -> SubmissionState.MISSING
+        workflowState == "unsubmitted" -> SubmissionState.PENDING
+        else -> SubmissionState.UNKNOWN
+    }
+}
+
+@Serializable
+data class CanvasAssignmentDto(
+    val id: Long,
+    @SerialName("course_id") val courseId: Long = 0L,
+    val name: String? = null,
+    @SerialName("due_at") val dueAt: String? = null,
+    @SerialName("html_url") val htmlUrl: String? = null,
+    val submission: CanvasSubmissionDto? = null,
+) {
+    fun toModel(courseName: String): LmsAssignment = LmsAssignment(
+        id = id,
+        courseId = courseId,
+        courseName = courseName,
+        title = name?.takeIf { it.isNotBlank() } ?: "과제 #$id",
+        dueAt = dueAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
+        submissionState = submission?.toState() ?: SubmissionState.UNKNOWN,
+        htmlUrl = htmlUrl,
+    )
+}
+
+@Serializable
+data class CanvasAnnouncementDto(
+    val id: Long,
+    val title: String? = null,
+    val message: String? = null,
+    @SerialName("posted_at") val postedAt: String? = null,
+    @SerialName("context_code") val contextCode: String? = null,
+    @SerialName("html_url") val htmlUrl: String? = null,
+) {
+    fun toModel(courseNameMap: Map<Long, String>): LmsAnnouncement {
+        val courseId = contextCode?.removePrefix("course_")?.toLongOrNull() ?: 0L
+        return LmsAnnouncement(
+            id = id,
+            courseId = courseId,
+            courseName = courseNameMap[courseId] ?: "공지",
+            title = title?.takeIf { it.isNotBlank() } ?: "공지 #$id",
+            message = message.orEmpty(),
+            postedAt = postedAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
+            htmlUrl = htmlUrl,
+        )
+    }
+}

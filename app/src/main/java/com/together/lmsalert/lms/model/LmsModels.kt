@@ -1,0 +1,87 @@
+package com.together.lmsalert.lms.model
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import java.time.Instant
+
+/**
+ * [java.time.Instant]를 ISO-8601 문자열로 직렬화/역직렬화하는 Serializer.
+ */
+object InstantSerializer : KSerializer<Instant> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("java.time.Instant", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: Instant) {
+        encoder.encodeString(value.toString())
+    }
+
+    override fun deserialize(decoder: Decoder): Instant {
+        return Instant.parse(decoder.decodeString())
+    }
+}
+
+/**
+ * 과제 제출 상태.
+ */
+@Serializable
+enum class SubmissionState {
+    SUBMITTED,
+    PENDING,
+    MISSING,
+    UNKNOWN,
+}
+
+/**
+ * 과목 정보 도메인 모델.
+ */
+@Serializable
+data class LmsCourse(
+    val id: Long,
+    val name: String,
+    val code: String? = null,
+)
+
+/**
+ * 과제 정보 도메인 모델.
+ */
+@Serializable
+data class LmsAssignment(
+    val id: Long,
+    val courseId: Long,
+    val courseName: String,
+    val title: String,
+    @Serializable(with = InstantSerializer::class)
+    val dueAt: Instant? = null,
+    val submissionState: SubmissionState = SubmissionState.UNKNOWN,
+    val htmlUrl: String? = null,
+)
+
+/**
+ * 공지사항 도메인 모델.
+ */
+@Serializable
+data class LmsAnnouncement(
+    val id: Long,
+    val courseId: Long,
+    val courseName: String,
+    val title: String,
+    val message: String,
+    @Serializable(with = InstantSerializer::class)
+    val postedAt: Instant? = null,
+    val htmlUrl: String? = null,
+)
+
+/**
+ * LMS 동기화 1회 조회 결과.
+ */
+data class LmsFetchResult(
+    val userName: String?,
+    val courses: List<LmsCourse>,
+    val assignments: List<LmsAssignment>,
+    val announcements: List<LmsAnnouncement>,
+)
