@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
                     var showLogin by remember { mutableStateOf(false) }
                     var fetchResult by remember { mutableStateOf<LmsFetchResult?>(null) }
                     var lastSyncedText by remember { mutableStateOf("아직 없음") }
+                    var syncInterval by remember { mutableStateOf(container.preferences.syncInterval) }
 
                     val syncNow: () -> Unit = {
                         scope.launch {
@@ -67,6 +68,12 @@ class MainActivity : ComponentActivity() {
                             loggedIn = loggedIn,
                             fetchResult = fetchResult,
                             lastSyncedText = lastSyncedText,
+                            syncInterval = syncInterval,
+                            onSyncIntervalChange = { selected ->
+                                syncInterval = selected
+                                container.preferences.syncInterval = selected
+                                container.syncScheduler.schedule(selected)
+                            },
                             onRefresh = { if (loggedIn) syncNow() else showLogin = true },
                             onOpenLogin = { showLogin = true },
                             onLogout = {

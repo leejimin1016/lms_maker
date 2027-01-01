@@ -25,6 +25,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_LOGIN_ID, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LOGIN_ID, value.trim()).apply()
 
+    var syncInterval: String
+        get() = prefs.getString(KEY_SYNC_INTERVAL, "1시간") ?: "1시간"
+        set(value) = prefs.edit().putString(KEY_SYNC_INTERVAL, value).apply()
+
     /**
      * 저장된 학교 프로필을 불러와 반환한다.
      */
@@ -56,5 +60,6 @@ class AppPreferences(context: Context) {
         private const val KEY_SCHOOL_NAME = "school_name"
         private const val KEY_SCHOOL_BASE_URL = "school_base_url"
         private const val KEY_LOGIN_ID = "login_id"
+        private const val KEY_SYNC_INTERVAL = "sync_interval"
     }
 }

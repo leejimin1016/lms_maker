@@ -6,6 +6,7 @@ import com.together.lmsalert.lms.api.LmsApiClient
 import com.together.lmsalert.lms.auth.LmsSessionManager
 import com.together.lmsalert.lms.auth.PersistentCookieStore
 import com.together.lmsalert.lms.auth.WebViewCookieJar
+import com.together.lmsalert.sync.SyncScheduler
 
 /**
  * 원본 `LMSAlert.apk` 구조에 맞춘 앱 전역 의존성 컨테이너.
@@ -16,8 +17,10 @@ class AppContainer(context: Context) {
     val cookieJar = WebViewCookieJar(cookieStore)
     val apiClient = LmsApiClient(cookieJar)
     val sessionManager = LmsSessionManager(cookieStore, apiClient)
+    val syncScheduler = SyncScheduler(context)
 
     init {
         LmsConfig.updateSchool(preferences.loadSchoolProfile())
+        syncScheduler.schedule(preferences.syncInterval)
     }
 }
