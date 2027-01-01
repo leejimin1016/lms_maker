@@ -184,6 +184,7 @@ private fun HomeScreen(
         fetchResult?.announcements.orEmpty().sortedByDescending { it.postedAt }
     }
     var showAllAssignmentsSheet by remember { mutableStateOf(false) }
+    var showAllAnnouncementsSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -351,7 +352,7 @@ private fun HomeScreen(
         Spacer(Modifier.height(24.dp))
 
         // 과목 공지 섹션
-        SectionHeader(title = "과목 공지", actionText = "더보기", onAction = {})
+        SectionHeader(title = "과목 공지", actionText = "더보기", onAction = { showAllAnnouncementsSheet = true })
         Spacer(Modifier.height(10.dp))
 
         if (announcements.isEmpty()) {
@@ -383,6 +384,13 @@ private fun HomeScreen(
         AllAssignmentsSheet(
             assignments = assignments,
             onDismiss = { showAllAssignmentsSheet = false },
+        )
+    }
+
+    if (showAllAnnouncementsSheet) {
+        AllAnnouncementsSheet(
+            announcements = announcements,
+            onDismiss = { showAllAnnouncementsSheet = false },
         )
     }
 }

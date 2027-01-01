@@ -49,6 +49,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.ui.platform.LocalContext
 import com.together.lmsalert.calendar.PersonalEvent
+import com.together.lmsalert.lms.model.LmsAnnouncement
 import com.together.lmsalert.lms.model.LmsAssignment
 import com.together.lmsalert.ui.theme.CardSurface
 import com.together.lmsalert.ui.theme.PrimaryBlue
@@ -428,6 +429,55 @@ fun AllAssignmentsSheet(
                             assignment.dueAt?.let {
                                 Spacer(Modifier.height(4.dp))
                                 Text("마감: $it", fontSize = 12.sp, color = PrimaryBlue)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AllAnnouncementsSheet(
+    announcements: List<LmsAnnouncement>,
+    onDismiss: () -> Unit,
+) {
+    // 위(최신) → 밑(과거) 순으로 정렬된 Column 표시
+    val sorted = remember(announcements) {
+        announcements.sortedByDescending { it.postedAt }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFFF6F2FA),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("과목 공지 전체", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+            if (sorted.isEmpty()) {
+                Text("표시할 공지가 없습니다.", fontSize = 14.sp, color = TextSecondary)
+            } else {
+                sorted.forEach { notice ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = CardSurface),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(notice.courseName, fontSize = 12.sp, color = TextSecondary)
+                            Spacer(Modifier.height(4.dp))
+                            Text(notice.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            notice.postedAt?.let {
+                                Spacer(Modifier.height(4.dp))
+                                Text("등록: $it", fontSize = 12.sp, color = PrimaryBlue)
                             }
                         }
                     }
