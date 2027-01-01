@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
                     var lastSyncedText by remember { mutableStateOf("아직 없음") }
                     var syncInterval by remember { mutableStateOf(container.preferences.syncInterval) }
                     var reminderTimes by remember { mutableStateOf(container.preferences.reminderTimes) }
+                    var personalEvents by remember { mutableStateOf(container.personalEventStore.loadAll()) }
 
                     val syncNow: () -> Unit = {
                         scope.launch {
@@ -83,6 +84,10 @@ class MainActivity : ComponentActivity() {
                                 fetchResult?.assignments?.let { list ->
                                     container.deadlineScheduler.scheduleAll(list, selected)
                                 }
+                            },
+                            personalEvents = personalEvents,
+                            onAddPersonalEvent = { event ->
+                                personalEvents = container.personalEventStore.add(event)
                             },
                             onRefresh = { if (loggedIn) syncNow() else showLogin = true },
                             onOpenLogin = { showLogin = true },

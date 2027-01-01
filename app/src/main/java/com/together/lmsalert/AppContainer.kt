@@ -5,6 +5,7 @@ import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.api.LmsApiClient
 import com.together.lmsalert.lms.auth.LmsSessionManager
 import com.together.lmsalert.lms.auth.PersistentCookieStore
+import com.together.lmsalert.calendar.PersonalEventStore
 import com.together.lmsalert.lms.auth.WebViewCookieJar
 import com.together.lmsalert.notification.DeadlineScheduler
 import com.together.lmsalert.notification.NotificationChannels
@@ -21,6 +22,7 @@ class AppContainer(context: Context) {
     val sessionManager = LmsSessionManager(cookieStore, apiClient)
     val syncScheduler = SyncScheduler(context)
     val deadlineScheduler = DeadlineScheduler(context)
+    val personalEventStore = PersonalEventStore(context)
 
     init {
         NotificationChannels.ensureCreated(context)

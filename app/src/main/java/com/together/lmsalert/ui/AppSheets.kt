@@ -45,6 +45,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.ui.platform.LocalContext
+import com.together.lmsalert.calendar.PersonalEvent
 import com.together.lmsalert.lms.model.LmsAssignment
 import com.together.lmsalert.ui.theme.CardSurface
 import com.together.lmsalert.ui.theme.PrimaryBlue
@@ -223,10 +227,15 @@ fun DeadlineReminderSheet(
 @Composable
 fun PersonalEventSheet(
     selectedDate: LocalDate,
-    onSave: (LocalDate, String) -> Unit,
+    onSave: (PersonalEvent) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     var title by remember { mutableStateOf("") }
+    var startDate by remember { mutableStateOf(selectedDate) }
+    var endDate by remember { mutableStateOf(selectedDate) }
+    var time by remember { mutableStateOf("09:00") }
+    var reminder by remember { mutableStateOf("10분 전") }
     var repeatEnabled by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -264,11 +273,61 @@ fun PersonalEventSheet(
                 colors = CardDefaults.cardColors(containerColor = CardSurface),
             ) {
                 Column {
-                    SheetInfoRow(Icons.Filled.CalendarMonth, "시작일", selectedDate.toString())
+                    SheetInfoRow(
+                        icon = Icons.Filled.CalendarMonth,
+                        label = "시작일",
+                        value = startDate.toString(),
+                        onClick = {
+                            DatePickerDialog(
+                                context,
+                                { _, y, m, d ->
+                                    startDate = LocalDate.of(y, m + 1, d)
+                                    if (endDate.isBefore(startDate)) endDate = startDate
+                                },
+                                startDate.year,
+                                startDate.monthValue - 1,
+                                startDate.dayOfMonth,
+                            ).show()
+                        },
+                    )
                     HorizontalDivider(color = Color(0xFFF0F2F7))
-                    SheetInfoRow(Icons.Filled.CalendarMonth, "마감일", selectedDate.toString())
+                    SheetInfoRow(
+                        icon = Icons.Filled.CalendarMonth,
+                        label = "마감일",
+                        value = endDate.toString(),
+                        onClick = {
+                            DatePickerDialog(
+                                context,
+                                { _, y, m, d ->
+                                    val picked = LocalDate.of(y, m + 1, d)
+                                    endDate = if (picked.isBefore(startDate)) startDate else picked
+                                },
+                                endDate.year,
+                                endDate.monthValue - 1,
+                                endDate.dayOfMonth,
+                            ).show()
+                        },
+                    )
                     HorizontalDivider(color = Color(0xFFF0F2F7))
-                    SheetInfoRow(Icons.Filled.Schedule, "시간", "09:00")
+                    SheetInfoRow(
+                        icon = Icons.Filled.Schedule,
+                        label = "시간",
+                        value = time,
+                        onClick = {
+                            val parts = time.split(":")
+                            val h = parts.getOrNull(0)?.toIntOrNull() ?: 9
+                            val min = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                            TimePickerDialog(
+                                context,
+                                { _, pickedH, pickedM ->
+                                    time = String.format("%02d:%02d", pickedH, pickedM)
+                                },
+                                h,
+                                min,
+                                true,
+                            ).show()
+                        },
+                    )
                 }
             }
 
@@ -278,7 +337,15 @@ fun PersonalEventSheet(
                 colors = CardDefaults.cardColors(containerColor = CardSurface),
             ) {
                 Column {
-                    SheetInfoRow(Icons.Filled.Notifications, "알림", "10분 전")
+                    SheetInfoRow(
+                        icon = Icons.Filled.Notifications,
+                        label = "알림",
+                        value = reminder,
+                        onClick = {
+                            val idx = ReminderOptions.indexOf(reminder)
+                            reminder = ReminderOptions[(idx + 1) % ReminderOptions.size]
+                        },
+                    )
                     HorizontalDivider(color = Color(0xFFF0F2F7))
                     Row(
                         modifier = Modifier
@@ -297,7 +364,16 @@ fun PersonalEventSheet(
             Button(
                 onClick = {
                     if (title.isNotBlank()) {
-                        onSave(selectedDate, title.trim())
+                        onSave(
+                            PersonalEvent(
+                                title = title.trim(),
+                                startDate = startDate.toString(),
+                                endDate = endDate.toString(),
+                                time = time,
+                                reminder = reminder,
+                                repeat = repeatEnabled,
+                            ),
+                        )
                         onDismiss()
                     }
                 },
@@ -366,10 +442,12 @@ private fun SheetInfoRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     value: String,
+    onClick: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

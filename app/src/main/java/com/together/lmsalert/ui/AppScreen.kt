@@ -71,7 +71,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.together.lmsalert.calendar.PersonalEvent
 import com.together.lmsalert.lms.LmsConfig
+import com.together.lmsalert.lms.model.LmsAssignment
 import com.together.lmsalert.lms.model.LmsFetchResult
 import com.together.lmsalert.ui.theme.AppBackground
 import com.together.lmsalert.ui.theme.CardSurface
@@ -84,6 +86,7 @@ import com.together.lmsalert.ui.theme.TextSecondary
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -92,11 +95,6 @@ enum class AppTab(val label: String, val icon: ImageVector) {
     CALENDAR("캘린더", Icons.Filled.CalendarMonth),
     SETTINGS("설정", Icons.Filled.Settings),
 }
-
-data class SimplePersonalEvent(
-    val date: LocalDate,
-    val title: String,
-)
 
 @Composable
 fun AppScreen(
@@ -107,12 +105,13 @@ fun AppScreen(
     onSyncIntervalChange: (String) -> Unit,
     reminderTimes: Set<String>,
     onReminderTimesChange: (Set<String>) -> Unit,
+    personalEvents: List<PersonalEvent>,
+    onAddPersonalEvent: (PersonalEvent) -> Unit,
     onRefresh: () -> Unit,
     onOpenLogin: () -> Unit,
     onLogout: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(AppTab.HOME) }
-    val personalEvents = remember { mutableStateListOf<SimplePersonalEvent>() }
 
     Scaffold(
         containerColor = AppBackground,
@@ -152,9 +151,8 @@ fun AppScreen(
                 )
                 AppTab.CALENDAR -> CalendarScreen(
                     personalEvents = personalEvents,
-                    onAddEvent = { date, title ->
-                        personalEvents.add(SimplePersonalEvent(date, title))
-                    },
+                    assignments = fetchResult?.assignments.orEmpty(),
+                    onAddEvent = onAddPersonalEvent,
                 )
                 AppTab.SETTINGS -> SettingsScreen(
                     loggedIn = loggedIn,
@@ -414,15 +412,20 @@ private fun SectionHeader(title: String, actionText: String, onAction: () -> Uni
 
 @Composable
 private fun CalendarScreen(
-    personalEvents: List<SimplePersonalEvent>,
-    onAddEvent: (LocalDate, String) -> Unit,
+    personalEvents: List<PersonalEvent>,
+    assignments: List<LmsAssignment>,
+    onAddEvent: (PersonalEvent) -> Unit,
 ) {
     var currentMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var showAddDialog by remember { mutableStateOf(false) }
-    var newEventTitle by remember { mutableStateOf("") }
 
-    val selectedEvents = personalEvents.filter { it.date == selectedDate }
+    val zoneId = remember { ZoneId.systemDefault() }
+    val selectedEvents = personalEvents.filter { it.includesDate(selectedDate) }
+    val selectedAssignments = assignments.filter { a ->
+        a.dueAt?.atZone(zoneId)?.toLocalDate() == selectedDate
+    }
+    val totalCount = selectedEvents.size + selectedAssignments.size
     val dayOfWeekLabel = selectedDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.KOREAN)
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -544,7 +547,7 @@ private fun CalendarScreen(
                     color = TextPrimary,
                 )
                 Text(
-                    text = "${selectedEvents.size}개",
+                    text = "${totalCount}개",
                     fontSize = 14.sp,
                     color = TextSecondary,
                 )
@@ -552,7 +555,7 @@ private fun CalendarScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            if (selectedEvents.isEmpty()) {
+            if (totalCount == 0) {
                 Text(
                     text = "이 날짜에는 일정이 없습니다.",
                     fontSize = 14.sp,
@@ -560,18 +563,28 @@ private fun CalendarScreen(
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    selectedAssignments.forEach { assignment ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = CardSurface),
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(assignment.courseName, fontSize = 12.sp, color = PrimaryBlue)
+                                Text(assignment.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                            }
+                        }
+                    }
                     selectedEvents.forEach { ev ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = CardSurface),
                         ) {
-                            Text(
-                                text = ev.title,
-                                modifier = Modifier.padding(14.dp),
-                                fontSize = 15.sp,
-                                color = TextPrimary,
-                            )
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text("${ev.time} · 알림 ${ev.reminder}", fontSize = 12.sp, color = TextSecondary)
+                                Text(ev.title, fontSize = 15.sp, color = TextPrimary)
+                            }
                         }
                     }
                 }
@@ -594,9 +607,7 @@ private fun CalendarScreen(
     if (showAddDialog) {
         PersonalEventSheet(
             selectedDate = selectedDate,
-            onSave = { date, title ->
-                onAddEvent(date, title)
-            },
+            onSave = onAddEvent,
             onDismiss = { showAddDialog = false },
         )
     }
