@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,11 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.together.lmsalert.AppPreferences
 import com.together.lmsalert.lms.LmsConfig
-import com.together.lmsalert.lms.normalizeBaseUrl
 import kotlinx.coroutines.launch
 
 /**
  * WebView 로그인 화면 위에 '학교 이름을 입력하세요' 한 줄 입력 칸만 배치한 화면.
+ * 학교 이름만 입력해도 등록된 LMS URL로 자동 연결된다.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -40,6 +41,7 @@ fun LmsLoginScreen(
     val scope = rememberCoroutineScope()
     var schoolName by remember { mutableStateOf(preferences.schoolName) }
     var activeLoginUrl by remember { mutableStateOf(LmsConfig.loginUrl) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -51,28 +53,43 @@ fun LmsLoginScreen(
         ) {
             OutlinedTextField(
                 value = schoolName,
-                onValueChange = { schoolName = it },
+                onValueChange = {
+                    schoolName = it
+                    errorMessage = null
+                },
                 placeholder = { Text("학교 이름을 입력하세요") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
             Button(
                 onClick = {
-                    val input = schoolName.trim()
-                    if (input.isEmpty()) return@Button
-                    val targetUrl = resolveSchoolBaseUrl(input)
+                    val matched = LmsConfig.findSchoolByInput(schoolName)
+                    if (matched == null) {
+                        errorMessage = "등록되지 않은 학교입니다. LMS 주소를 직접 입력해 주세요."
+                        return@Button
+                    }
                     scope.launch {
-                        val changed = targetUrl != LmsConfig.baseUrl
-                        val updated = preferences.saveSchoolProfile(input, targetUrl)
+                        val changed = matched.baseUrl != LmsConfig.baseUrl
+                        val updated = preferences.saveSchoolProfile(matched.name, matched.baseUrl)
                         if (changed) {
                             sessionManager.logout()
                         }
+                        schoolName = updated.name
                         activeLoginUrl = updated.loginUrl
                     }
                 },
             ) {
                 Text("적용")
             }
+        }
+
+        errorMessage?.let { msg ->
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
         }
 
         AndroidView(
@@ -101,14 +118,5 @@ fun LmsLoginScreen(
                 }
             },
         )
-    }
-}
-
-private fun resolveSchoolBaseUrl(input: String): String {
-    val trimmed = input.trim()
-    return when {
-        trimmed.contains(".") -> normalizeBaseUrl(trimmed)
-        trimmed.contains("한양") -> LmsConfig.defaultSchool.baseUrl
-        else -> LmsConfig.baseUrl
     }
 }
