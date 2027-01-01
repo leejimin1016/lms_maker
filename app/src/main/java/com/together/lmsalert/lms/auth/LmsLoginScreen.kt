@@ -49,10 +49,13 @@ fun LmsLoginScreen(
     var statusMessage by remember { mutableStateOf("학교 이름을 입력한 뒤 '적용'을 눌러주세요.") }
     var isError by remember { mutableStateOf(false) }
 
+    val loginUrl = activeLoginUrl
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(top = 8.dp),
+        verticalArrangement = if (loginUrl.isNullOrBlank()) Arrangement.Center else Arrangement.Top,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
             modifier = Modifier
@@ -118,21 +121,13 @@ fun LmsLoginScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
         )
 
-        val loginUrl = activeLoginUrl
         if (loginUrl.isNullOrBlank()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "학교를 선택하고 '적용'을 두 번 누르면\n해당 학교 로그인 화면이 여기에 표시됩니다.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = "학교를 선택하고 '적용'을 두 번 누르면\n해당 학교 로그인 화면이 여기에 표시됩니다.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+            )
         } else {
             AndroidView(
                 modifier = Modifier
