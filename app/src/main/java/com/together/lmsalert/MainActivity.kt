@@ -35,12 +35,14 @@ class MainActivity : ComponentActivity() {
                     var fetchResult by remember { mutableStateOf<LmsFetchResult?>(null) }
                     var lastSyncedText by remember { mutableStateOf("아직 없음") }
                     var syncInterval by remember { mutableStateOf(container.preferences.syncInterval) }
+                    var reminderTimes by remember { mutableStateOf(container.preferences.reminderTimes) }
 
                     val syncNow: () -> Unit = {
                         scope.launch {
                             val result = runCatching { container.apiClient.fetchAll() }.getOrNull()
                             if (result != null) {
                                 fetchResult = result
+                                container.deadlineScheduler.scheduleAll(result.assignments, reminderTimes)
                                 lastSyncedText = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
                             }
                         }
@@ -73,6 +75,14 @@ class MainActivity : ComponentActivity() {
                                 syncInterval = selected
                                 container.preferences.syncInterval = selected
                                 container.syncScheduler.schedule(selected)
+                            },
+                            reminderTimes = reminderTimes,
+                            onReminderTimesChange = { selected ->
+                                reminderTimes = selected
+                                container.preferences.reminderTimes = selected
+                                fetchResult?.assignments?.let { list ->
+                                    container.deadlineScheduler.scheduleAll(list, selected)
+                                }
                             },
                             onRefresh = { if (loggedIn) syncNow() else showLogin = true },
                             onOpenLogin = { showLogin = true },

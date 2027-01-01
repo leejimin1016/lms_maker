@@ -105,6 +105,8 @@ fun AppScreen(
     lastSyncedText: String,
     syncInterval: String,
     onSyncIntervalChange: (String) -> Unit,
+    reminderTimes: Set<String>,
+    onReminderTimesChange: (Set<String>) -> Unit,
     onRefresh: () -> Unit,
     onOpenLogin: () -> Unit,
     onLogout: () -> Unit,
@@ -159,6 +161,8 @@ fun AppScreen(
                     schoolName = LmsConfig.currentSchool.name,
                     syncInterval = syncInterval,
                     onSyncIntervalChange = onSyncIntervalChange,
+                    reminderTimes = reminderTimes,
+                    onReminderTimesChange = onReminderTimesChange,
                     onOpenLogin = onOpenLogin,
                     onLogout = onLogout,
                 )
@@ -604,10 +608,11 @@ private fun SettingsScreen(
     schoolName: String,
     syncInterval: String,
     onSyncIntervalChange: (String) -> Unit,
+    reminderTimes: Set<String>,
+    onReminderTimesChange: (Set<String>) -> Unit,
     onOpenLogin: () -> Unit,
     onLogout: () -> Unit,
 ) {
-    var reminderTimes by remember { mutableStateOf(setOf("1일 전")) }
     var showSyncSheet by remember { mutableStateOf(false) }
     var showReminderSheet by remember { mutableStateOf(false) }
 
@@ -694,7 +699,7 @@ private fun SettingsScreen(
     if (showReminderSheet) {
         DeadlineReminderSheet(
             initialSelected = reminderTimes,
-            onApply = { reminderTimes = it },
+            onApply = { onReminderTimesChange(it) },
             onDismiss = { showReminderSheet = false },
         )
     }
