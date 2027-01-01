@@ -20,7 +20,7 @@ class LmsHttpException(val code: Int, message: String) : Exception(message)
  */
 class LmsApiClient(
     cookieJar: WebViewCookieJar,
-) {
+) : LmsApiAdapter {
     private val json = Json { ignoreUnknownKeys = true }
 
     private val client = OkHttpClient.Builder()
@@ -31,14 +31,14 @@ class LmsApiClient(
     /**
      * 현재 쿠키 세션이 유효한지 `/api/v1/users/self/profile`로 확인한다.
      */
-    suspend fun isSessionValid(): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun isSessionValid(): Boolean = withContext(Dispatchers.IO) {
         runCatching { fetchCurrentUser() }.isSuccess
     }
 
     /**
      * 현재 로그인한 사용자 정보를 조회한다.
      */
-    suspend fun fetchCurrentUser(): CanvasUserDto = withContext(Dispatchers.IO) {
+    override suspend fun fetchCurrentUser(): CanvasUserDto = withContext(Dispatchers.IO) {
         val body = get("api/v1/users/self/profile")
         json.decodeFromString<CanvasUserDto>(body)
     }
@@ -46,7 +46,7 @@ class LmsApiClient(
     /**
      * 활성 과목 목록을 조회한다.
      */
-    suspend fun fetchActiveCourses(): List<LmsCourse> = withContext(Dispatchers.IO) {
+    override suspend fun fetchActiveCourses(): List<LmsCourse> = withContext(Dispatchers.IO) {
         val body = get("api/v1/courses?enrollment_state=active&per_page=50")
         json.decodeFromString<List<CanvasCourseDto>>(body).map { it.toModel() }
     }
@@ -54,7 +54,7 @@ class LmsApiClient(
     /**
      * 특정 과목의 과제 목록을 조회한다.
      */
-    suspend fun fetchAssignments(course: LmsCourse): List<LmsAssignment> = withContext(Dispatchers.IO) {
+    override suspend fun fetchAssignments(course: LmsCourse): List<LmsAssignment> = withContext(Dispatchers.IO) {
         val body = get("api/v1/courses/${course.id}/assignments?include[]=submission&per_page=50")
         json.decodeFromString<List<CanvasAssignmentDto>>(body).map { it.toModel(course.name) }
     }
@@ -62,7 +62,7 @@ class LmsApiClient(
     /**
      * 활성 과목 전체의 공지사항을 조회한다.
      */
-    suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> = withContext(Dispatchers.IO) {
+    override suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> = withContext(Dispatchers.IO) {
         if (courses.isEmpty()) return@withContext emptyList()
         val query = courses.joinToString("&") { "context_codes[]=course_${it.id}" }
         val body = get("api/v1/announcements?$query&per_page=50")
@@ -73,7 +73,7 @@ class LmsApiClient(
     /**
      * 사용자, 과목, 과제, 공지를 한 번에 조회한다.
      */
-    suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
+    override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
         val user = fetchCurrentUser()
         val courses = fetchActiveCourses()
         val assignments = courses.flatMap { course ->
