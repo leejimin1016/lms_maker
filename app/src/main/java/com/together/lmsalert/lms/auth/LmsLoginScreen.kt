@@ -1,9 +1,11 @@
 package com.together.lmsalert.lms.auth
 
 import android.annotation.SuppressLint
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,11 +27,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.together.lmsalert.AppPreferences
 import com.together.lmsalert.lms.LmsConfig
+import com.together.lmsalert.lms.SchoolProfile
 import kotlinx.coroutines.launch
 
 /**
- * WebView 로그인 화면 위에 '학교 이름을 입력하세요' 한 줄 입력 칸만 배치한 화면.
- * 학교 이름만 입력해도 등록된 LMS URL로 자동 연결된다.
+ * 2단계 '적용' 흐름을 지원하는 로그인 화면.
+ * 1) 학교 이름 약칭 입력 후 '적용' → 정식 학교 이름으로 자동 완성
+ * 2) 같은 정식 이름으로 한 번 더 '적용' → 해당 학교 WebView 로그인 화면을 Column 영역 안에 맞춰 표시
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -39,15 +43,21 @@ fun LmsLoginScreen(
     onLoginSuccess: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var schoolName by remember { mutableStateOf(preferences.schoolName) }
-    var activeLoginUrl by remember { mutableStateOf(LmsConfig.loginUrl) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var schoolName by remember { mutableStateOf("") }
+    var matchedSchool by remember { mutableStateOf<SchoolProfile?>(null) }
+    var activeLoginUrl by remember { mutableStateOf<String?>(null) }
+    var statusMessage by remember { mutableStateOf("학교 이름을 입력한 뒤 '적용'을 눌러주세요.") }
+    var isError by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 8.dp),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -55,7 +65,10 @@ fun LmsLoginScreen(
                 value = schoolName,
                 onValueChange = {
                     schoolName = it
-                    errorMessage = null
+                    if (matchedSchool?.name != it.trim()) {
+                        matchedSchool = null
+                    }
+                    isError = false
                 },
                 placeholder = { Text("학교 이름을 입력하세요") },
                 singleLine = true,
@@ -63,18 +76,33 @@ fun LmsLoginScreen(
             )
             Button(
                 onClick = {
-                    val matched = LmsConfig.findSchoolByInput(schoolName)
-                    if (matched == null) {
-                        errorMessage = "등록되지 않은 학교입니다. LMS 주소를 직접 입력해 주세요."
+                    val currentInput = schoolName.trim()
+                    val found = LmsConfig.findSchoolByInput(currentInput)
+                    if (found == null) {
+                        matchedSchool = null
+                        isError = true
+                        statusMessage = "등록되지 않은 학교입니다. LMS 도메인을 직접 입력해 주세요."
                         return@Button
                     }
+
+                    // 1단계: 약칭/부분 입력 → 정식 학교 이름으로 자동 완성
+                    if (matchedSchool?.name != found.name || currentInput != found.name) {
+                        schoolName = found.name
+                        matchedSchool = found
+                        isError = false
+                        statusMessage = "'${found.name}' 확인됨. 한 번 더 '적용'을 누르면 로그인 화면이 열립니다."
+                        return@Button
+                    }
+
+                    // 2단계: 확인된 학교로 세션 초기화 후 WebView 로그인 열기
                     scope.launch {
-                        val changed = matched.baseUrl != LmsConfig.baseUrl
-                        val updated = preferences.saveSchoolProfile(matched.name, matched.baseUrl)
+                        val changed = found.baseUrl != LmsConfig.baseUrl
+                        val updated = preferences.saveSchoolProfile(found.name, found.baseUrl)
                         if (changed) {
                             sessionManager.logout()
                         }
-                        schoolName = updated.name
+                        isError = false
+                        statusMessage = "${updated.name} 로그인 화면"
                         activeLoginUrl = updated.loginUrl
                     }
                 },
@@ -83,40 +111,61 @@ fun LmsLoginScreen(
             }
         }
 
-        errorMessage?.let { msg ->
-            Text(
-                text = msg,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-            )
-        }
+        Text(
+            text = statusMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        )
 
-        AndroidView(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            factory = { context ->
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            super.onPageFinished(view, url)
-                            sessionManager.saveCurrentSession()
-                            if (url != null && url.startsWith(LmsConfig.baseUrl) && !url.contains("/login")) {
-                                onLoginSuccess()
+        val loginUrl = activeLoginUrl
+        if (loginUrl.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "학교를 선택하고 '적용'을 두 번 누르면\n해당 학교 로그인 화면이 여기에 표시됩니다.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                factory = { context ->
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.setSupportZoom(true)
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                super.onPageFinished(view, url)
+                                sessionManager.saveCurrentSession()
+                                if (url != null && url.startsWith(LmsConfig.baseUrl) && !url.contains("/login")) {
+                                    onLoginSuccess()
+                                }
                             }
                         }
+                        loadUrl(loginUrl)
                     }
-                    loadUrl(activeLoginUrl)
-                }
-            },
-            update = { webView ->
-                if (webView.url != activeLoginUrl && activeLoginUrl.isNotBlank()) {
-                    webView.loadUrl(activeLoginUrl)
-                }
-            },
-        )
+                },
+                update = { webView ->
+                    if (webView.url != loginUrl) {
+                        webView.loadUrl(loginUrl)
+                    }
+                },
+            )
+        }
     }
 }
