@@ -1,4 +1,4 @@
-# LMS Alert (Multi-School)
+# LMS Plug-in (Multi-School)
 
 > **출처 안내**: 이 프로젝트는 기존 `LMSAlert`(`com.together.lmsalert`) 앱의 구조와 화면 구성을 기반으로 멀티 학교 지원 기능을 추가해 **수정한 버전**입니다.
 
