@@ -18,7 +18,7 @@ data class SchoolProfile(
  */
 object LmsConfig {
     val defaultSchool = SchoolProfile(
-        name = "한양대학교 ERICA",
+        name = "한양대학교",
         baseUrl = "https://learning.hanyang.ac.kr/",
         loginUrl = "https://learning.hanyang.ac.kr/login",
     )
