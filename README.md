@@ -1,6 +1,8 @@
 # LMS Alert (Multi-School)
 
-한양대학교 ERICA(`https://learning.hanyang.ac.kr/`) 기본 설정에 더해, **학교 이름**과 **LMS 주소(URL)**를 직접 입력해 다른 Canvas/LearningX 계열 학교도 쿠키 기반으로 연동할 수 있도록 구성한 Android (Kotlin + Jetpack Compose) 프로젝트입니다.
+> **출처 안내**: 이 프로젝트는 기존 `LMSAlert`(`com.together.lmsalert`) 앱의 구조와 화면 구성을 기반으로 멀티 학교 지원 기능을 추가해 **수정한 버전**입니다.
+
+한양대학교(`https://learning.hanyang.ac.kr/`) 기본 설정에 더해, **학교 이름**만 입력해 다른 Canvas/LearningX 계열 학교도 쿠키 기반으로 연동할 수 있도록 구성한 Android (Kotlin + Jetpack Compose) 프로젝트입니다.
 
 ## 주요 구조
 - `app/src/main/java/com/together/lmsalert/lms/LmsConfig.kt`: 학교 프로필 및 동적 `baseUrl` / `loginUrl` 관리
