@@ -669,7 +669,7 @@ private fun SettingsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("LMS 계정", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                     Text(
-                        text = if (loggedIn) "$schoolName 연결됨" else "로그인이 필요해요",
+                        text = if (loggedIn) "로그인됨" else "로그인이 필요해요",
                         fontSize = 13.sp,
                         color = TextSecondary,
                     )

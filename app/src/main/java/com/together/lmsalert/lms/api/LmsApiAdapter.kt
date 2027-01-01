@@ -25,10 +25,18 @@ interface LmsApiAdapter {
  * 비-Canvas 학교 지원 시 이 곳에만 해당 어댑터를 등록한다.
  */
 object LmsAdapterFactory {
+    private val nonCanvasHosts = setOf(
+        "ys.learnus.org",
+        "myetl.snu.ac.kr",
+        "plato.pusan.ac.kr",
+    )
+
     fun create(cookieJar: WebViewCookieJar): LmsApiAdapter {
-        // 기본: Canvas / LearningX 계열 어댑터 (현재 학교의 baseUrl/쿠키를 동적 사용)
-        return when (LmsConfig.currentSchool.baseUrl) {
-            else -> LmsApiClient(cookieJar)
+        val baseUrl = LmsConfig.currentSchool.baseUrl
+        return if (nonCanvasHosts.any { baseUrl.contains(it, ignoreCase = true) }) {
+            GenericWebLmsAdapter(cookieJar)
+        } else {
+            LmsApiClient(cookieJar)
         }
     }
 }
