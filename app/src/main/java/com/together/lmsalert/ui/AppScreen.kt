@@ -25,24 +25,36 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -159,8 +171,13 @@ private fun HomeScreen(
     onRefresh: () -> Unit,
     onOpenLogin: () -> Unit,
 ) {
-    val assignments = fetchResult?.assignments.orEmpty()
-    val announcements = fetchResult?.announcements.orEmpty()
+    val assignments = remember(fetchResult) {
+        fetchResult?.assignments.orEmpty().sortedByDescending { it.dueAt }
+    }
+    val announcements = remember(fetchResult) {
+        fetchResult?.announcements.orEmpty().sortedByDescending { it.postedAt }
+    }
+    var showAllAssignmentsSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -246,7 +263,7 @@ private fun HomeScreen(
         Spacer(Modifier.height(24.dp))
 
         // 미제출 과제 섹션
-        SectionHeader(title = "미제출 과제", actionText = "더보기", onAction = {})
+        SectionHeader(title = "미제출 과제", actionText = "더보기", onAction = { showAllAssignmentsSheet = true })
         Spacer(Modifier.height(10.dp))
 
         if (assignments.isEmpty()) {
@@ -355,6 +372,12 @@ private fun HomeScreen(
                 }
             }
         }
+    }
+    if (showAllAssignmentsSheet) {
+        AllAssignmentsSheet(
+            assignments = assignments,
+            onDismiss = { showAllAssignmentsSheet = false },
+        )
     }
 }
 
@@ -561,35 +584,12 @@ private fun CalendarScreen(
     }
 
     if (showAddDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("${selectedDate.monthValue}월 ${selectedDate.dayOfMonth}일 일정 추가") },
-            text = {
-                OutlinedTextField(
-                    value = newEventTitle,
-                    onValueChange = { newEventTitle = it },
-                    placeholder = { Text("일정 제목") },
-                    singleLine = true,
-                )
+        PersonalEventSheet(
+            selectedDate = selectedDate,
+            onSave = { date, title ->
+                onAddEvent(date, title)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (newEventTitle.isNotBlank()) {
-                            onAddEvent(selectedDate, newEventTitle.trim())
-                            newEventTitle = ""
-                        }
-                        showAddDialog = false
-                    },
-                ) {
-                    Text("추가")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) {
-                    Text("취소")
-                }
-            },
+            onDismiss = { showAddDialog = false },
         )
     }
 }
@@ -601,6 +601,11 @@ private fun SettingsScreen(
     onOpenLogin: () -> Unit,
     onLogout: () -> Unit,
 ) {
+    var syncInterval by remember { mutableStateOf("1시간") }
+    var reminderTimes by remember { mutableStateOf(setOf("1일 전")) }
+    var showSyncSheet by remember { mutableStateOf(false) }
+    var showReminderSheet by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -657,7 +662,8 @@ private fun SettingsScreen(
         SettingsRowCard(
             icon = Icons.Filled.Refresh,
             title = "자동 동기화",
-            subtitle = "1시간",
+            subtitle = syncInterval,
+            onClick = { showSyncSheet = true },
         )
 
         Spacer(Modifier.height(20.dp))
@@ -667,7 +673,24 @@ private fun SettingsScreen(
         SettingsRowCard(
             icon = Icons.Filled.Schedule,
             title = "마감 알림",
-            subtitle = null,
+            subtitle = if (reminderTimes.isEmpty()) "알림 없음" else reminderTimes.joinToString(", "),
+            onClick = { showReminderSheet = true },
+        )
+    }
+
+    if (showSyncSheet) {
+        SyncIntervalSheet(
+            selected = syncInterval,
+            onSelect = { syncInterval = it },
+            onDismiss = { showSyncSheet = false },
+        )
+    }
+
+    if (showReminderSheet) {
+        DeadlineReminderSheet(
+            initialSelected = reminderTimes,
+            onApply = { reminderTimes = it },
+            onDismiss = { showReminderSheet = false },
         )
     }
 }
@@ -677,9 +700,12 @@ private fun SettingsRowCard(
     icon: ImageVector,
     title: String,
     subtitle: String?,
+    onClick: () -> Unit = {},
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = CardSurface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
