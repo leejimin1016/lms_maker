@@ -27,9 +27,22 @@ interface LmsApiAdapter {
 object LmsAdapterFactory {
     private val coursemosHosts = setOf(
         "ys.learnus.org",
-        "myetl.snu.ac.kr",
+        "eclass.dongguk.edu",
+        "learn.inha.ac.kr",
+        "ecampus.kookmin.ac.kr",
+        "ecampus.sejong.ac.kr",
+        "uclass.uos.ac.kr",
+        "cyber.ewha.ac.kr",
+        "snowboard.sookmyung.ac.kr",
         "plato.pusan.ac.kr",
+        "ecampus.smu.ac.kr",
+        "lms.duksung.ac.kr",
+        "lms.jbnu.ac.kr",
+        "eruri.kangwon.ac.kr",
+        "learn.hansung.ac.kr",
+        "cyber.inu.ac.kr",
         "cyber.gachon.ac.kr",
+        "lms.kyonggi.ac.kr",
         "coursemos.kr",
     )
 
