@@ -2,7 +2,7 @@ package com.together.lmsalert.lms.auth
 
 import android.webkit.CookieManager
 import com.together.lmsalert.lms.LmsConfig
-import com.together.lmsalert.lms.api.LmsApiClient
+import com.together.lmsalert.lms.api.LmsApiAdapter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
  */
 class LmsSessionManager(
     private val cookieStore: PersistentCookieStore,
-    private val apiClient: LmsApiClient,
+    private val apiClientProvider: () -> LmsApiAdapter,
 ) {
     /**
      * 저장된 쿠키를 복원하고 현재 학교 LMS 세션이 유효한지 반환한다.
@@ -20,7 +20,7 @@ class LmsSessionManager(
         val baseUrl = LmsConfig.baseUrl
         if (baseUrl.isBlank()) return false
         cookieStore.restoreToWebView(baseUrl)
-        return apiClient.isSessionValid()
+        return apiClientProvider().isSessionValid()
     }
 
     /**
