@@ -1,10 +1,10 @@
 package com.together.lmsalert.notification
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.Manifest
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -12,35 +12,28 @@ import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import androidx.work.WorkerParameters
+import androidx.work.WorkManager
+import com.together.lmsalert.AppPreferences
 import com.together.lmsalert.calendar.PersonalEvent
+import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.model.LmsAssignment
+import com.together.lmsalert.lms.model.LmsFetchResult
+import com.together.lmsalert.LmsAlertApp
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
-
-/**
- * 마감 알림 시점 라벨과 분 단위 오프셋 매핑.
- */
-enum class ReminderTiming(val label: String, val minutesBefore: Long) {
-    D1("1일 전", 1440L),
-    H12("12시간 전", 720L),
-    H6("6시간 전", 360L),
-    H3("3시간 전", 180L),
-    H1("1시간 전", 60L),
-    M30("30분 전", 30L),
-    M10("10분 전", 10L);
-
-    companion object {
-        fun fromLabel(label: String): ReminderTiming? =
-            entries.firstOrNull { it.label == label }
-    }
-}
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 object NotificationChannels {
     const val DEADLINE_CHANNEL_ID = "lms_deadlines"
@@ -88,11 +81,16 @@ class DeadlineWorker(
         val id = inputData.getInt(KEY_ID, 0)
         val title = inputData.getString(KEY_TITLE) ?: return Result.success()
         val content = inputData.getString(KEY_CONTENT) ?: return Result.success()
-        LmsNotifier.notifyDeadline(applicationContext, id, title, content)
+        val scheduler = (applicationContext as LmsAlertApp).container.deadlineScheduler
+        val due = inputData.getLong(KEY_DUE, Long.MAX_VALUE)
+        if (!isStopped && scheduler.accepts(tags) && System.currentTimeMillis() < due) {
+            LmsNotifier.notifyDeadline(applicationContext, id, title, content)
+        }
         return Result.success()
     }
 
     companion object {
+        const val KEY_DUE = "due"
         const val KEY_ID = "id"
         const val KEY_TITLE = "title"
         const val KEY_CONTENT = "content"
@@ -100,43 +98,83 @@ class DeadlineWorker(
 }
 
 class DeadlineScheduler(private val context: Context) {
-    fun scheduleAll(assignments: List<LmsAssignment>, selectedLabels: Set<String>) {
-        val workManager = WorkManager.getInstance(context)
-        val timings = selectedLabels.mapNotNull { ReminderTiming.fromLabel(it) }
-        if (timings.isEmpty()) {
-            workManager.cancelAllWorkByTag(DEADLINE_TAG)
-            return
-        }
+    private val store = context.getSharedPreferences("deadline_schedule", Context.MODE_PRIVATE)
+    private val preferences = AppPreferences(context)
+    private val updates = Mutex()
+    private val fetches = Mutex()
+    private val manager get() = WorkManager.getInstance(context)
 
-        val now = Instant.now()
-        assignments.forEach { assignment ->
-            val due = assignment.dueAt ?: return@forEach
-            timings.forEach { timing ->
-                val triggerAt = due.minus(Duration.ofMinutes(timing.minutesBefore))
-                val delayMs = Duration.between(now, triggerAt).toMillis()
-                if (delayMs <= 0L) return@forEach
+    private fun session(): String = store.getString("session", null) ?: "initial"
 
-                val workName = "deadline_${assignment.id}_${timing.name}"
-                val request = OneTimeWorkRequestBuilder<DeadlineWorker>()
-                    .addTag(DEADLINE_TAG)
-                    .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-                    .setInputData(
-                        workDataOf(
-                            DeadlineWorker.KEY_ID to workName.hashCode(),
-                            DeadlineWorker.KEY_TITLE to "${assignment.courseName} · ${timing.label}",
-                            DeadlineWorker.KEY_CONTENT to assignment.title,
-                        ),
-                    )
-                    .build()
-
-                workManager.enqueueUniqueWork(
-                    workName,
-                    ExistingWorkPolicy.REPLACE,
-                    request,
-                )
+    suspend fun sync(fetch: suspend () -> LmsFetchResult): LmsFetchResult = withContext(Dispatchers.IO) {
+        val school = LmsConfig.baseUrl
+        val epoch = session()
+        fetches.withLock {
+            check(epoch == session() && school == LmsConfig.baseUrl)
+            val result = fetch()
+            updates.withLock {
+                check(epoch == session() && school == LmsConfig.baseUrl)
+                val scope = deadlineScope(school, result.accountId?.toString() ?: epoch)
+                update(scope, result)
             }
+            result
         }
     }
+
+    suspend fun settingsChanged() = withContext(Dispatchers.IO) {
+        updates.withLock { update(store.getString("scope", null).orEmpty(), null) }
+    }
+
+    suspend fun clear() = withContext(Dispatchers.IO) {
+        updates.withLock {
+            store.edit().clear()
+                .putStringSet("tokens", emptySet())
+                .putString("session", UUID.randomUUID().toString())
+                .commit()
+            // The allowlist already blocks delivery if WorkManager is temporarily unavailable.
+            runCatching { manager.cancelAllWorkByTag(DEADLINE_TAG).result.get() }
+            Unit
+        }
+    }
+
+    private fun update(scope: String, result: LmsFetchResult?) {
+        val previous = if (scope == store.getString("scope", null)) {
+            Json.decodeFromString<List<LmsAssignment>>(store.getString("tasks", null) ?: "[]")
+        } else emptyList()
+        val now = Instant.now()
+        val tasks = mergeDeadlines(previous, result, now)
+        val plans = plansFor(scope, tasks, preferences.reminderTimes)
+        // Publish the new allowlist before cancellation so a racing worker can reject stale work.
+        check(store.edit().putString("scope", scope)
+            .putString("tasks", Json.encodeToString(tasks))
+            .putStringSet("tokens", plans.map { it.token }.toSet()).commit())
+        val active = manager.getWorkInfosByTag(DEADLINE_TAG).get()
+            .filterNot { it.state.isFinished }
+            .associate { work -> work.id to work.tags.firstOrNull { it.startsWith("plan:") } }
+        val changes = reconcile(active, plans, now)
+        changes.cancel.forEach { manager.cancelWorkById(it).result.get() }
+        for (plan in changes.enqueue) {
+            val delayMs = Duration.between(Instant.now(), plan.trigger).toMillis().coerceAtLeast(0)
+            val request = OneTimeWorkRequestBuilder<DeadlineWorker>()
+                .addTag(DEADLINE_TAG)
+                .addTag(plan.token)
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                .setInputData(workDataOf(
+                    DeadlineWorker.KEY_DUE to plan.due.toEpochMilli(),
+                    DeadlineWorker.KEY_ID to plan.name.hashCode(),
+                    DeadlineWorker.KEY_TITLE to plan.title,
+                    DeadlineWorker.KEY_CONTENT to plan.content,
+                )).build()
+            manager.enqueueUniqueWork(plan.name, ExistingWorkPolicy.REPLACE, request).result.get()
+        }
+    }
+
+    internal fun accepts(tags: Set<String>): Boolean {
+        if (DEADLINE_TAG !in tags) return true
+        val allowed = store.getStringSet("tokens", null) ?: return !store.contains("scope")
+        return tags.any { it in allowed }
+    }
+
 
     /**
      * 캘린더에 추가된 개인 일정의 알림을 WorkManager에 예약한다.

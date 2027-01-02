@@ -99,12 +99,18 @@ class LmsApiClient(
     override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
         val user = fetchCurrentUser()
         val courses = fetchActiveCourses()
+        val complete = mutableSetOf<Long>()
         val assignments = courses.flatMap { course ->
-            runCatching { fetchAssignments(course) }.getOrDefault(emptyList())
+            runCatching { fetchAssignments(course) }.onSuccess { rows ->
+                // A full first page may have a continuation.
+                if (rows.size < 50) complete.add(course.id)
+            }.getOrDefault(emptyList())
         }
         val announcements = runCatching { fetchAnnouncements(courses) }.getOrDefault(emptyList())
         LmsFetchResult(
             userName = user.name,
+            accountId = user.id,
+            completeCourseIds = complete,
             courses = courses,
             assignments = assignments,
             announcements = announcements,

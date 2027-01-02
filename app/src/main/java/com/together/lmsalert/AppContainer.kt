@@ -21,9 +21,9 @@ class AppContainer(context: Context) {
     val cookieJar = WebViewCookieJar(cookieStore)
     val apiClient: LmsApiAdapter
         get() = LmsAdapterFactory.create(cookieJar)
-    val sessionManager = LmsSessionManager(cookieStore) { apiClient }
-    val syncScheduler = SyncScheduler(context)
     val deadlineScheduler = DeadlineScheduler(context)
+    val sessionManager = LmsSessionManager(cookieStore, deadlineScheduler::clear) { apiClient }
+    val syncScheduler = SyncScheduler(context)
     val personalEventStore = PersonalEventStore(context)
 
     init {

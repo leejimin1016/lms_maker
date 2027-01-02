@@ -118,12 +118,13 @@ class CoursemosAdapter(
 
     override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
         val courses = runCatching { fetchActiveCourses() }.getOrDefault(emptyList())
-        val assignments = runCatching { fetchCalendarEvents(courses) }.getOrDefault(emptyList())
+        val calendar = runCatching { fetchCalendarEvents(courses) }.getOrNull()
         val announcements = runCatching { fetchAnnouncements(courses) }.getOrDefault(emptyList())
         LmsFetchResult(
             userName = LmsConfig.currentSchool.name,
             courses = courses,
-            assignments = assignments,
+            assignments = calendar.orEmpty(),
+            completeCalendar = calendar != null && calendar.size < 50,
             announcements = announcements,
         )
     }
@@ -131,11 +132,11 @@ class CoursemosAdapter(
     /**
      * Moodle 캘린더의 다가오는 마감 이벤트를 공통 [LmsAssignment] 목록으로 변환한다.
      */
-    private fun fetchCalendarEvents(courses: List<LmsCourse>): List<LmsAssignment> {
-        val sesskey = fetchSesskey() ?: return emptyList()
+    private fun fetchCalendarEvents(courses: List<LmsCourse>): List<LmsAssignment>? {
+        val sesskey = fetchSesskey() ?: return null
         val payload = """[{"index":0,"methodname":"core_calendar_get_action_events_by_timesort","args":{"limitnum":50,"timesortfrom":${Instant.now().epochSecond}}}]"""
-        val data = callAjax(sesskey, payload) ?: return emptyList()
-        val events = data["events"] as? JsonArray ?: return emptyList()
+        val data = callAjax(sesskey, payload) ?: return null
+        val events = data["events"] as? JsonArray ?: return null
         val courseNameMap = courses.associate { it.id to it.name }
         return events.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
@@ -157,7 +158,7 @@ class CoursemosAdapter(
                 submissionState = SubmissionState.UNKNOWN,
                 htmlUrl = url,
             )
-        }
+        }.takeIf { it.size == events.size }
     }
 
     /**

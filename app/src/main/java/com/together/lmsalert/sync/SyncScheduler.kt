@@ -44,11 +44,7 @@ class LmsSyncWorker(
             return Result.success()
         }
         return runCatching {
-            val fetched = container.apiClient.fetchAll()
-            container.deadlineScheduler.scheduleAll(
-                assignments = fetched.assignments,
-                selectedLabels = container.preferences.reminderTimes,
-            )
+            container.deadlineScheduler.sync { container.apiClient.fetchAll() }
             Result.success()
         }.getOrElse {
             Result.retry()

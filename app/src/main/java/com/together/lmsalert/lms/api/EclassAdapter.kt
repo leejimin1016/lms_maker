@@ -61,7 +61,10 @@ class EclassAdapter(
         }
 
     override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
-        val html = fetchHtml(LmsConfig.baseUrl).orEmpty()
+        val html = fetchHtml(LmsConfig.baseUrl)
+        if (html.isNullOrBlank() || html.contains("login.do", ignoreCase = true)) {
+            throw LmsAuthException("과제 페이지를 확인할 수 없습니다.")
+        }
         val courses = parseCourses(html)
         val assignments = parseAssignments(html)
         val announcements = parseAnnouncements(html)
@@ -69,6 +72,7 @@ class EclassAdapter(
             userName = LmsConfig.currentSchool.name,
             courses = courses,
             assignments = assignments,
+            completeCalendar = courses.isNotEmpty() && assignments.size < 30,
             announcements = announcements,
         )
     }

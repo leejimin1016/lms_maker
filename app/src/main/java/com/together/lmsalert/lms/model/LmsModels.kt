@@ -92,6 +92,10 @@ data class LmsFetchResult(
     val assignmentsSupported: Boolean = true,
     // null means the LMS does not supply progress. An empty list means no lectures.
     val lectures: List<HomeLecture>? = null,
+    val accountId: Long? = null,
+    // Only these course lists are complete enough to infer deletion by absence.
+    val completeCourseIds: Set<Long> = emptySet(),
+    val completeCalendar: Boolean = false,
 )
 
 data class HomeLecture(

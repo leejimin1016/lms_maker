@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
  */
 class LmsSessionManager(
     private val cookieStore: PersistentCookieStore,
+    private val clearDeadlines: suspend () -> Unit,
     private val apiClientProvider: () -> LmsApiAdapter,
 ) {
     /**
@@ -41,5 +42,6 @@ class LmsSessionManager(
         val manager = CookieManager.getInstance()
         manager.removeAllCookies(null)
         manager.flush()
+        clearDeadlines()
     }
 }

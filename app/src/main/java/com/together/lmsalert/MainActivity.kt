@@ -50,11 +50,12 @@ class MainActivity : ComponentActivity() {
                         scope.launch {
                             if (syncStatus == "동기화 중…") return@launch
                             syncStatus = "동기화 중…"
-                            val result = runCatching { container.apiClient.fetchAll() }.getOrNull()
+                            val result = runCatching {
+                                container.deadlineScheduler.sync { container.apiClient.fetchAll() }
+                            }.getOrNull()
                             syncStatus = if (result == null) "동기화 실패 · 연결을 확인하고 다시 시도해 주세요." else null
-                            if (result != null) {
+                            if (result != null && loggedIn) {
                                 fetchResult = result
-                                container.deadlineScheduler.scheduleAll(result.assignments, reminderTimes)
                                 lastSyncedText = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
                             }
                         }
@@ -106,8 +107,9 @@ class MainActivity : ComponentActivity() {
                             onReminderTimesChange = { selected ->
                                 reminderTimes = selected
                                 container.preferences.reminderTimes = selected
-                                fetchResult?.assignments?.let { list ->
-                                    container.deadlineScheduler.scheduleAll(list, selected)
+                                scope.launch {
+                                    runCatching { container.deadlineScheduler.settingsChanged() }
+                                        .onFailure { syncStatus = "알림 변경 실패 · 다시 동기화해 주세요." }
                                 }
                             },
                             personalEvents = personalEvents,
@@ -120,7 +122,6 @@ class MainActivity : ComponentActivity() {
                             onLogout = {
                                 scope.launch {
                                     container.sessionManager.logout()
-                                    container.deadlineScheduler.scheduleAll(emptyList(), emptySet())
                                     loggedIn = false
                                     fetchResult = null
                                     lastSyncedText = "아직 없음"
