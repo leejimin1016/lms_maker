@@ -1,7 +1,8 @@
 package com.together.lmsalert.lms.api
 
 import com.together.lmsalert.lms.LmsConfig
-import com.together.lmsalert.lms.auth.WebViewCookieJar
+import com.together.lmsalert.lms.model.LmsProvider
+import okhttp3.CookieJar
 import com.together.lmsalert.lms.model.LmsAnnouncement
 import com.together.lmsalert.lms.model.LmsAssignment
 import com.together.lmsalert.lms.model.LmsCourse
@@ -23,8 +24,10 @@ import java.time.Instant
  * 기존 UI/UX는 [LmsApiAdapter] 인터페이스만 사용하므로 화면 변경이 필요 없다.
  */
 class BlackboardAdapter(
-    cookieJar: WebViewCookieJar,
+    cookieJar: CookieJar,
 ) : LmsApiAdapter {
+    override val provider = LmsProvider.BLACKBOARD
+
     private val json = Json { ignoreUnknownKeys = true }
 
     private val client = OkHttpClient.Builder()
@@ -94,10 +97,10 @@ class BlackboardAdapter(
         val courses = fetchActiveCourses()
         val announcements = optionalSection { fetchAnnouncements(courses) }
         LmsFetchResult(
+            provider = provider,
             userName = user.name ?: LmsConfig.currentSchool.name,
             courses = courses,
             assignments = emptyList(),
-            assignmentsSupported = false,
             announcements = announcements.orEmpty(),
             announcementsFailed = announcements == null,
         )

@@ -163,6 +163,15 @@ fun AppScreen(
                     Text("시간표", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("수업 시간은 아직 연동되지 않았어요.", color = TextSecondary)
                     if (!loggedIn) Button(onClick = onOpenLogin) { Text("학교 LMS 로그인") }
+                    else {
+                        val handler = androidx.compose.ui.platform.LocalUriHandler.current
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        TextButton(onClick = {
+                            runCatching { handler.openUri(LmsConfig.baseUrl) }.onFailure {
+                                android.widget.Toast.makeText(context, "학교 LMS를 열 수 없어요.", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Text("학교 LMS에서 확인 ↗") }
+                    }
                     fetchResult?.courses.orEmpty().forEach { course ->
                         Text(course.name, color = TextPrimary)
                         HorizontalDivider()

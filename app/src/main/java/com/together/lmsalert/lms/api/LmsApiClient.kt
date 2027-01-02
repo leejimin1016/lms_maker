@@ -1,6 +1,7 @@
 package com.together.lmsalert.lms.api
 
 import com.together.lmsalert.lms.LmsConfig
+import com.together.lmsalert.lms.model.LmsProvider
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -28,6 +29,8 @@ class LmsApiClient internal constructor(
     private val client: OkHttpClient,
     private val base: String,
 ) : LmsApiAdapter {
+    override val provider = LmsProvider.CANVAS
+
     constructor(cookieJar: CookieJar) : this(
         OkHttpClient.Builder().cookieJar(cookieJar).followRedirects(false).build(),
         LmsConfig.baseUrl,
@@ -113,6 +116,7 @@ class LmsApiClient internal constructor(
         }
         val announcements = optionalSection { fetchAnnouncements(courses) }
         LmsFetchResult(
+            provider = provider,
             userName = user.name,
             accountId = user.id,
             completeCourseIds = complete,

@@ -28,6 +28,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.together.lmsalert.AppPreferences
 import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.SchoolProfile
+import com.together.lmsalert.lms.api.LmsAdapterFactory
 import kotlinx.coroutines.launch
 
 /**
@@ -126,6 +127,17 @@ fun LmsLoginScreen(
             color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
         )
+
+        matchedSchool?.takeIf { loginUrl.isNullOrBlank() }?.let { school ->
+            val provider = LmsAdapterFactory.providerFor(school.baseUrl)
+            val available = provider.features.joinToString(", ") { it.label }.ifEmpty { "없음" }
+            val unavailable = provider.webOnly.joinToString(", ") { it.label }
+            Text(
+                text = "${provider.label} 연동 항목 · $available\n앱 미지원 · $unavailable\n미지원 항목은 학교 LMS에서 확인해 주세요.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
 
         if (loginUrl.isNullOrBlank()) {
             Text(

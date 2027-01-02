@@ -96,7 +96,7 @@ data class LmsFetchResult(
     val courses: List<LmsCourse>,
     val assignments: List<LmsAssignment>,
     val announcements: List<LmsAnnouncement>,
-    val assignmentsSupported: Boolean = true,
+    val provider: LmsProvider = LmsProvider.CANVAS,
     // null means the LMS does not supply progress. An empty list means no lectures.
     val lectures: List<HomeLecture>? = null,
     val accountId: Long? = null,

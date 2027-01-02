@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.together.lmsalert.AppPreferences
 import com.together.lmsalert.lms.LmsConfig
+import com.together.lmsalert.lms.api.LmsAdapterFactory
 import com.together.lmsalert.sync.SyncState
 import com.together.lmsalert.sync.SyncPhase
 import com.together.lmsalert.lms.model.*
@@ -120,21 +121,33 @@ internal fun HomeScreen(
         detail = n
     }
     val noData = if (!loggedIn) "로그인 후 확인할 수 있어요." else syncState.message ?: "조회 결과가 없어요."
+    val provider = fetchResult?.provider ?: LmsAdapterFactory.providerFor(LmsConfig.baseUrl)
+    val tasks = syncState.featureStatus(provider, LmsFeature.ASSIGNMENTS)
+    val submissions = syncState.featureStatus(provider, LmsFeature.SUBMISSIONS,
+        unknownSubmissions = feed.tasks.size == 0 && feed.unverified.size > 0)
+    val listOnly = tasks != FeatureStatus.UNSUPPORTED && submissions == FeatureStatus.UNSUPPORTED
+    val news = syncState.featureStatus(provider, LmsFeature.NEWS)
+    val lectures = syncState.featureStatus(provider, LmsFeature.PROGRESS)
     val newsEmpty = when {
+        loggedIn && news == FeatureStatus.UNSUPPORTED -> "이 학교의 공지 조회는 앱에서 지원하지 않아요."
+        news == FeatureStatus.FAILED -> "공지 조회 실패 · 다시 시도해 주세요."
+        news == FeatureStatus.EXPIRED -> noData
         fetchResult == null -> noData
-        fetchResult.announcementsFailed -> "공지 조회 실패 · 다시 시도해 주세요."
         else -> null
     }
     val taskEmpty = when {
-        fetchResult == null -> noData
-        !fetchResult.assignmentsSupported -> "이 학교는 과제 조회를 지원하지 않아요."
-        fetchResult.calendarFailed || fetchResult.failedCourseIds.isNotEmpty() ->
-            "일부 과제 정보를 확인할 수 없어요."
+        loggedIn && tasks == FeatureStatus.UNSUPPORTED -> "이 학교의 과제 조회는 앱에서 지원하지 않아요."
+        tasks == FeatureStatus.FAILED -> "일부 과제 정보를 확인할 수 없어요."
+        fetchResult == null || tasks == FeatureStatus.EXPIRED -> noData
+        listOnly && feed.unverified.size == 0 -> "조회된 과제가 없어요."
+        feed.unverified.size > 0 ->
+            "제출 여부가 확인되지 않은 과제는 별도로 표시해요."
         else -> null
     }
     val lectureEmpty = when {
         fetchResult == null -> noData
-        feed.lectures == null -> "강의 진도 연동을 지원하지 않아요."
+        lectures == FeatureStatus.UNSUPPORTED -> "강의 진도는 학교 LMS에서 확인해 주세요."
+        lectures == FeatureStatus.FAILED || lectures == FeatureStatus.EXPIRED -> noData
         else -> "미시청 강의가 없어요."
     }
     PullToRefreshBox(
@@ -158,14 +171,17 @@ internal fun HomeScreen(
             Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF204AC5), PrimaryBlue)),
                 RoundedCornerShape(22.dp)).padding(vertical = 18.dp)) {
                 val counts = listOf(
-                    Triple("미제출 과제", if (taskEmpty == null) feed.tasks.size else null, Panel.TASKS),
-                    Triple("미시청 강의", feed.lectures?.size, Panel.CLASSES),
-                    Triple("새 공지", if (newsEmpty == null) unread.size else null, Panel.NEWS)
+                    if (listOnly) Triple("과제", tasks.count(feed.unverified.size + feed.tasks.size), Panel.TASKS)
+                    else Triple("미제출 과제", submissions.count(feed.tasks.size), Panel.TASKS),
+                    Triple("미시청 강의", lectures.count(feed.lectures?.size ?: 0), Panel.CLASSES),
+                    Triple("새 공지", news.count(unread.size), Panel.NEWS)
                 )
                 counts.forEach { (label, count, target) ->
                     Column(Modifier.weight(1f).clickable { panel = target }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(label, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center)
-                        Text(count?.let { "${it}개" } ?: "—", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        val display = if (loggedIn) count else "—"
+                        Text(display, color = Color.White, fontSize = if (display.endsWith("개")) 23.sp else 16.sp,
+                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -186,27 +202,38 @@ internal fun HomeScreen(
                     }
                 }
             }
-            Block("🔥 오늘 마감") {
-                if (feed.tasks.today.isEmpty()) Hint(taskEmpty ?: "오늘 마감할 과제가 없어요.")
-                feed.tasks.today.forEach { task -> TaskRow(task, now, openAssignment, true) }
-            }
-            if (feed.tasks.available.isNotEmpty()) {
-                Block("기한 후 제출 가능", { panel = Panel.TASKS }) {
-                    feed.tasks.available.take(3).forEach { TaskRow(it, now, openAssignment) }
+            if (loggedIn) {
+                val webFeatures = provider.webOnly.filterNot { it == LmsFeature.PROGRESS && feed.lectures != null }
+                if (webFeatures.isNotEmpty()) {
+                    Hint("앱 미지원 · " + webFeatures.joinToString(", ") { it.label })
+                    TextButton(onClick = { open(LmsConfig.baseUrl) }) { Text("학교 LMS에서 확인 ↗", color = PrimaryBlue) }
                 }
             }
-            Block("📚 다가오는 과제", { panel = Panel.TASKS }) {
-                if (feed.tasks.upcoming.isEmpty()) Hint(taskEmpty ?: "예정된 과제가 없어요.")
-                feed.tasks.preview.forEach { TaskRow(it, now, openAssignment) }
-                feed.tasks.secondary.forEach { (label, rows) ->
-                    if (rows.isNotEmpty()) TextButton({ panel = Panel.TASKS }) {
-                        Text("$label ${rows.size}개 보기")
+            if (!loggedIn || (tasks != FeatureStatus.UNSUPPORTED && !listOnly)) {
+                Block("🔥 오늘 마감") {
+                    if (feed.tasks.today.isEmpty()) Hint(taskEmpty ?: "오늘 마감할 과제가 없어요.")
+                    feed.tasks.today.forEach { task -> TaskRow(task, now, openAssignment, true) }
+                }
+                if (feed.tasks.available.isNotEmpty()) {
+                    Block("기한 후 제출 가능", { panel = Panel.TASKS }) {
+                        feed.tasks.available.take(3).forEach { TaskRow(it, now, openAssignment) }
+                    }
+                }
+                Block("📚 다가오는 과제", { panel = Panel.TASKS }) {
+                    if (feed.tasks.upcoming.isEmpty()) Hint(taskEmpty ?: "예정된 과제가 없어요.")
+                    feed.tasks.preview.forEach { TaskRow(it, now, openAssignment) }
+                    feed.tasks.secondary.forEach { (label, rows) ->
+                        if (rows.isNotEmpty()) TextButton({ panel = Panel.TASKS }) {
+                            Text("$label ${rows.size}개 보기")
+                        }
                     }
                 }
             }
-            if (feed.unverified.size > 0) {
-                Block("제출 확인 필요 ${feed.unverified.size}개", { panel = Panel.TASKS }) {
-                    Hint("학교에서 제출 상태를 제공하지 않아 미제출 건수에서 제외했어요.")
+            if (feed.unverified.size > 0 || (loggedIn && listOnly)) {
+                val section = if (listOnly) "📚 과제" else "제출 확인 필요 ${feed.unverified.size}개"
+                Block(section, { panel = Panel.TASKS }) {
+                    if (feed.unverified.size == 0) Hint(taskEmpty ?: "조회된 과제가 없어요.")
+                    else Hint("제출 여부는 학교 LMS에서 확인해 주세요.")
                     feed.unverified.ordered.take(3).forEach { TaskRow(it, now, openAssignment) }
                 }
             }
@@ -227,6 +254,15 @@ internal fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Text(selected.title, fontWeight = FontWeight.Bold, fontSize = 22.sp) }
                 item { CoursePicker(catalog.options, filter, changeFilter) }
+                val webOnly = when (selected) {
+                    Panel.TASKS -> submissions == FeatureStatus.UNSUPPORTED
+                    Panel.NEWS -> news == FeatureStatus.UNSUPPORTED
+                    Panel.CLASSES -> lectures == FeatureStatus.UNSUPPORTED
+                    Panel.ALERTS -> false
+                }
+                if (loggedIn && webOnly) item {
+                    TextButton(onClick = { open(LmsConfig.baseUrl) }) { Text("학교 LMS에서 확인 ↗", color = PrimaryBlue) }
+                }
                 when (selected) {
                     Panel.TASKS -> {
                         item { Hint(taskEmpty ?: "미제출 과제 ${feed.tasks.size}개") }

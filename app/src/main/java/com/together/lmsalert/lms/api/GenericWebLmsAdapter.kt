@@ -1,7 +1,8 @@
 package com.together.lmsalert.lms.api
 
 import com.together.lmsalert.lms.LmsConfig
-import com.together.lmsalert.lms.auth.WebViewCookieJar
+import com.together.lmsalert.lms.model.LmsProvider
+import okhttp3.CookieJar
 import com.together.lmsalert.lms.model.LmsAnnouncement
 import com.together.lmsalert.lms.model.LmsAssignment
 import com.together.lmsalert.lms.model.LmsCourse
@@ -16,8 +17,10 @@ import okhttp3.Request
  * WebView 쿠키 세션 유효성을 확인하며, 각 학교별 과제/공지 파서를 확장하는 진입점이다.
  */
 class GenericWebLmsAdapter(
-    cookieJar: WebViewCookieJar,
+    cookieJar: CookieJar,
 ) : LmsApiAdapter {
+    override val provider = LmsProvider.WEB
+
     private val client = OkHttpClient.Builder()
         .cookieJar(cookieJar)
         .followRedirects(false)
@@ -44,6 +47,7 @@ class GenericWebLmsAdapter(
     override suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> = emptyList()
 
     override suspend fun fetchAll(): LmsFetchResult = LmsFetchResult(
+        provider = provider,
         userName = LmsConfig.currentSchool.name,
         courses = emptyList(),
         assignments = emptyList(),

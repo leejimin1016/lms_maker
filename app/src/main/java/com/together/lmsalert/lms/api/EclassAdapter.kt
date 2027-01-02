@@ -1,7 +1,8 @@
 package com.together.lmsalert.lms.api
 
 import com.together.lmsalert.lms.LmsConfig
-import com.together.lmsalert.lms.auth.WebViewCookieJar
+import com.together.lmsalert.lms.model.LmsProvider
+import okhttp3.CookieJar
 import com.together.lmsalert.lms.model.LmsAnnouncement
 import com.together.lmsalert.lms.model.LmsAssignment
 import com.together.lmsalert.lms.model.LmsCourse
@@ -24,8 +25,10 @@ import java.time.ZoneId
  * 홈 · 캘린더 · 자동 동기화 · 마감 알림(`DeadlineScheduler`)과 기존 UX 수정 없이 연동된다.
  */
 class EclassAdapter(
-    cookieJar: WebViewCookieJar,
+    cookieJar: CookieJar,
 ) : LmsApiAdapter {
+    override val provider = LmsProvider.ECLASS
+
     private val client = OkHttpClient.Builder()
         .cookieJar(cookieJar)
         .followRedirects(true)
@@ -74,6 +77,7 @@ class EclassAdapter(
         val assignments = parseAssignments(html)
         val announcements = parseAnnouncements(html)
         LmsFetchResult(
+            provider = provider,
             userName = LmsConfig.currentSchool.name,
             courses = courses,
             assignments = assignments,

@@ -1,7 +1,9 @@
 package com.together.lmsalert.lms.api
 
 import com.together.lmsalert.lms.LmsConfig
-import com.together.lmsalert.lms.auth.WebViewCookieJar
+import okhttp3.CookieJar
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.together.lmsalert.lms.model.LmsProvider
 
 /**
  * 현재 선택된 학교(`LmsConfig.currentSchool`)에 맞는 [LmsApiAdapter]를 반환하는 팩토리.
@@ -56,13 +58,23 @@ object LmsAdapterFactory {
         "jnuclass.jejunu.ac.kr",
     )
 
-    fun create(cookieJar: WebViewCookieJar): LmsApiAdapter {
-        val baseUrl = LmsConfig.currentSchool.baseUrl
+    fun providerFor(baseUrl: String): LmsProvider {
+        val host = baseUrl.toHttpUrlOrNull()?.host ?: return LmsProvider.WEB
+        fun matches(hosts: Set<String>) = hosts.any { host == it || host.endsWith(".$it") }
         return when {
-            coursemosHosts.any { baseUrl.contains(it, ignoreCase = true) } -> CoursemosAdapter(cookieJar)
-            blackboardHosts.any { baseUrl.contains(it, ignoreCase = true) } -> BlackboardAdapter(cookieJar)
-            genericWebHosts.any { baseUrl.contains(it, ignoreCase = true) } -> EclassAdapter(cookieJar)
-            else -> LmsApiClient(cookieJar)
+            matches(coursemosHosts) -> LmsProvider.COURSEMOS
+            matches(blackboardHosts) -> LmsProvider.BLACKBOARD
+            matches(genericWebHosts) -> LmsProvider.ECLASS
+            // Preserve support for manually entered Canvas-compatible schools.
+            else -> LmsProvider.CANVAS
         }
+    }
+
+    fun create(cookieJar: CookieJar): LmsApiAdapter = when (providerFor(LmsConfig.baseUrl)) {
+        LmsProvider.COURSEMOS -> CoursemosAdapter(cookieJar)
+        LmsProvider.BLACKBOARD -> BlackboardAdapter(cookieJar)
+        LmsProvider.ECLASS -> EclassAdapter(cookieJar)
+        LmsProvider.WEB -> GenericWebLmsAdapter(cookieJar)
+        LmsProvider.CANVAS -> LmsApiClient(cookieJar)
     }
 }

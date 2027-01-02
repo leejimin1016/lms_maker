@@ -10,6 +10,7 @@ import com.together.lmsalert.lms.model.LmsFetchResult
  * UX 계층은 이 인터페이스와 공통 도메인 모델만 사용하므로 학교가 추가되어도 화면 변경이 필요 없다.
  */
 interface LmsApiAdapter {
+    val provider: com.together.lmsalert.lms.model.LmsProvider
     suspend fun isSessionValid(): Boolean
     suspend fun fetchCurrentUser(): CanvasUserDto
     suspend fun fetchActiveCourses(): List<LmsCourse>

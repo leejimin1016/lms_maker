@@ -1,7 +1,8 @@
 package com.together.lmsalert.lms.api
 
 import com.together.lmsalert.lms.LmsConfig
-import com.together.lmsalert.lms.auth.WebViewCookieJar
+import com.together.lmsalert.lms.model.LmsProvider
+import okhttp3.CookieJar
 import com.together.lmsalert.lms.model.LmsAnnouncement
 import com.together.lmsalert.lms.model.NoticeFile
 import com.together.lmsalert.lms.model.LmsAssignment
@@ -32,8 +33,10 @@ import java.time.Instant
  * 기존 UI/UX는 [LmsApiAdapter] 인터페이스만 바라보므로 화면 변경이 필요 없다.
  */
 class CoursemosAdapter(
-    cookieJar: WebViewCookieJar,
+    cookieJar: CookieJar,
 ) : LmsApiAdapter {
+    override val provider = LmsProvider.COURSEMOS
+
     private val json = Json { ignoreUnknownKeys = true }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
@@ -127,6 +130,7 @@ class CoursemosAdapter(
         val calendar = optionalSection { fetchCalendarEvents(courses) }
         val announcements = optionalSection { fetchAnnouncements(courses) }
         LmsFetchResult(
+            provider = provider,
             userName = LmsConfig.currentSchool.name,
             courses = courses,
             assignments = calendar.orEmpty(),
