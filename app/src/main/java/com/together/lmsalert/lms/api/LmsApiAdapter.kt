@@ -29,6 +29,7 @@ object LmsAdapterFactory {
         "ys.learnus.org",
         "myetl.snu.ac.kr",
         "plato.pusan.ac.kr",
+        "cyber.gachon.ac.kr",
         "coursemos.kr",
     )
 
