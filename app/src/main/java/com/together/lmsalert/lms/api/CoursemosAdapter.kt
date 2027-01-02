@@ -1,0 +1,162 @@
+package com.together.lmsalert.lms.api
+
+import com.together.lmsalert.lms.LmsConfig
+import com.together.lmsalert.lms.auth.WebViewCookieJar
+import com.together.lmsalert.lms.model.LmsAnnouncement
+import com.together.lmsalert.lms.model.LmsAssignment
+import com.together.lmsalert.lms.model.LmsCourse
+import com.together.lmsalert.lms.model.LmsFetchResult
+import com.together.lmsalert.lms.model.SubmissionState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.time.Instant
+
+/**
+ * 코스모스(Coursemos / Moodle 계열) LMS용 백엔드 어댑터.
+ * `MoodleSession` 쿠키로 세션을 확인하며, Moodle AJAX 엔드포인트(`/lib/ajax/service.php`)에서
+ * 과목·마감 일정을 조회해 공통 모델로 변환한다.
+ *
+ * 기존 UI/UX는 [LmsApiAdapter] 인터페이스만 바라보므로 화면 변경이 필요 없다.
+ */
+class CoursemosAdapter(
+    cookieJar: WebViewCookieJar,
+) : LmsApiAdapter {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    private val client = OkHttpClient.Builder()
+        .cookieJar(cookieJar)
+        .followRedirects(false)
+        .build()
+
+    override suspend fun isSessionValid(): Boolean = withContext(Dispatchers.IO) {
+        val base = LmsConfig.baseUrl
+        if (base.isBlank()) return@withContext false
+        val request = Request.Builder()
+            .url("${base}my/")
+            .get()
+            .build()
+        runCatching {
+            client.newCall(request).execute().use { response ->
+                response.isSuccessful
+            }
+        }.getOrDefault(false)
+    }
+
+    override suspend fun fetchCurrentUser(): CanvasUserDto =
+        CanvasUserDto(id = 0L, name = LmsConfig.currentSchool.name)
+
+    override suspend fun fetchActiveCourses(): List<LmsCourse> = withContext(Dispatchers.IO) {
+        val sesskey = fetchSesskey() ?: return@withContext emptyList()
+        val payload = """[{"index":0,"methodname":"core_course_get_enrolled_courses_by_timeline_classification","args":{"offset":0,"limit":50,"classification":"all"}}]"""
+        val data = callAjax(sesskey, payload) ?: return@withContext emptyList()
+        val courses = data["courses"] as? JsonArray ?: return@withContext emptyList()
+        courses.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            val name = obj["fullname"]?.jsonPrimitive?.contentOrNull
+                ?: obj["shortname"]?.jsonPrimitive?.contentOrNull
+                ?: "과목 #$id"
+            val code = obj["shortname"]?.jsonPrimitive?.contentOrNull
+            LmsCourse(id = id, name = name, code = code)
+        }
+    }
+
+    override suspend fun fetchAssignments(course: LmsCourse): List<LmsAssignment> = emptyList()
+
+    override suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> = emptyList()
+
+    override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
+        val courses = runCatching { fetchActiveCourses() }.getOrDefault(emptyList())
+        val assignments = runCatching { fetchCalendarEvents(courses) }.getOrDefault(emptyList())
+        LmsFetchResult(
+            userName = LmsConfig.currentSchool.name,
+            courses = courses,
+            assignments = assignments,
+            announcements = emptyList(),
+        )
+    }
+
+    /**
+     * Moodle 캘린더의 다가오는 마감 이벤트를 공통 [LmsAssignment] 목록으로 변환한다.
+     */
+    private fun fetchCalendarEvents(courses: List<LmsCourse>): List<LmsAssignment> {
+        val sesskey = fetchSesskey() ?: return emptyList()
+        val payload = """[{"index":0,"methodname":"core_calendar_get_action_events_by_timesort","args":{"limitnum":50,"timesortfrom":${Instant.now().epochSecond}}}]"""
+        val data = callAjax(sesskey, payload) ?: return emptyList()
+        val events = data["events"] as? JsonArray ?: return emptyList()
+        val courseNameMap = courses.associate { it.id to it.name }
+        return events.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            val title = obj["name"]?.jsonPrimitive?.contentOrNull ?: "과제 #$id"
+            val courseObj = obj["course"] as? JsonObject
+            val courseId = courseObj?.get("id")?.jsonPrimitive?.longOrNull ?: 0L
+            val courseName = courseObj?.get("fullname")?.jsonPrimitive?.contentOrNull
+                ?: courseNameMap[courseId]
+                ?: LmsConfig.currentSchool.name
+            val dueEpoch = obj["timesort"]?.jsonPrimitive?.longOrNull
+            val url = obj["url"]?.jsonPrimitive?.contentOrNull
+            LmsAssignment(
+                id = id,
+                courseId = courseId,
+                courseName = courseName,
+                title = title,
+                dueAt = dueEpoch?.let { Instant.ofEpochSecond(it) },
+                submissionState = SubmissionState.PENDING,
+                htmlUrl = url,
+            )
+        }
+    }
+
+    /**
+     * `/my/` HTML 페이지에서 Moodle AJAX 호출에 필요한 `sesskey` 값을 추출한다.
+     */
+    private fun fetchSesskey(): String? {
+        val base = LmsConfig.baseUrl
+        if (base.isBlank()) return null
+        val request = Request.Builder().url("${base}my/").get().build()
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val html = response.body?.string().orEmpty()
+                SESSKEY_REGEX.find(html)?.groupValues?.getOrNull(1)
+            }
+        }.getOrNull()
+    }
+
+    private fun callAjax(sesskey: String, payload: String): JsonObject? {
+        val base = LmsConfig.baseUrl
+        val request = Request.Builder()
+            .url("${base}lib/ajax/service.php?sesskey=$sesskey")
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val raw = response.body?.string().orEmpty()
+                val arr = json.parseToJsonElement(raw).jsonArray
+                val first = arr.firstOrNull()?.jsonObject ?: return@use null
+                val error = first["error"]?.jsonPrimitive?.contentOrNull
+                if (error == "true") return@use null
+                first["data"]?.jsonObject
+            }
+        }.getOrNull()
+    }
+
+    companion object {
+        private val SESSKEY_REGEX = Regex(""""sesskey"\s*:\s*"([^"]+)"""")
+    }
+}
