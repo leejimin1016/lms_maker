@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (showLogin) {
+                        BackHandler { showLogin = false }
                         LmsLoginScreen(
                             preferences = container.preferences,
                             sessionManager = container.sessionManager,
@@ -113,6 +115,7 @@ class MainActivity : ComponentActivity() {
                             onLogout = {
                                 scope.launch {
                                     container.sessionManager.logout()
+                                    container.deadlineScheduler.scheduleAll(emptyList(), emptySet())
                                     loggedIn = false
                                     fetchResult = null
                                     lastSyncedText = "아직 없음"
