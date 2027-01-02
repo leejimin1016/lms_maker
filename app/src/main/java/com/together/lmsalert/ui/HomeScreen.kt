@@ -73,6 +73,9 @@ internal fun HomeScreen(
     }
     var panel by remember { mutableStateOf<Panel?>(null) }
     val context = LocalContext.current
+    val openAssignment: (String?) -> Unit = { url ->
+        context.startActivity(com.together.lmsalert.AssignmentActivity.intentFor(context, url))
+    }
     val handler = LocalUriHandler.current
     val open: (String?) -> Unit = { url ->
         val link = url?.takeIf { it.startsWith("https://", true) }
@@ -139,16 +142,16 @@ internal fun HomeScreen(
         }
         Block("🔥 오늘 마감") {
             if (feed.tasks.today.isEmpty()) Hint(taskEmpty ?: "오늘 마감할 과제가 없어요.")
-            feed.tasks.today.forEach { task -> TaskRow(task, now, open, true) }
+            feed.tasks.today.forEach { task -> TaskRow(task, now, openAssignment, true) }
         }
         if (feed.tasks.available.isNotEmpty()) {
             Block("기한 후 제출 가능", { panel = Panel.TASKS }) {
-                feed.tasks.available.take(3).forEach { TaskRow(it, now, open) }
+                feed.tasks.available.take(3).forEach { TaskRow(it, now, openAssignment) }
             }
         }
         Block("📚 다가오는 과제", { panel = Panel.TASKS }) {
             if (feed.tasks.upcoming.isEmpty()) Hint(taskEmpty ?: "예정된 과제가 없어요.")
-            feed.tasks.preview.forEach { TaskRow(it, now, open) }
+            feed.tasks.preview.forEach { TaskRow(it, now, openAssignment) }
             feed.tasks.secondary.forEach { (label, rows) ->
                 if (rows.isNotEmpty()) TextButton({ panel = Panel.TASKS }) {
                     Text("$label ${rows.size}개 보기")
@@ -158,7 +161,7 @@ internal fun HomeScreen(
         if (feed.unverified.size > 0) {
             Block("제출 확인 필요 ${feed.unverified.size}개", { panel = Panel.TASKS }) {
                 Hint("학교에서 제출 상태를 제공하지 않아 미제출 건수에서 제외했어요.")
-                feed.unverified.ordered.take(3).forEach { TaskRow(it, now, open) }
+                feed.unverified.ordered.take(3).forEach { TaskRow(it, now, openAssignment) }
             }
         }
         Block("🎬 미시청 온라인 강의", { panel = Panel.CLASSES }) {
@@ -179,11 +182,11 @@ internal fun HomeScreen(
                 when (selected) {
                     Panel.TASKS -> {
                         item { Hint(taskEmpty ?: "미제출 과제 ${feed.tasks.size}개") }
-                        taskGroups(feed.tasks, now, open)
+                        taskGroups(feed.tasks, now, openAssignment)
                         if (feed.unverified.size > 0) {
                             item { HorizontalDivider() }
                             item { Hint("제출 확인 필요 ${feed.unverified.size}개") }
-                            taskGroups(feed.unverified, now, open)
+                            taskGroups(feed.unverified, now, openAssignment)
                         }
                     }
                     Panel.CLASSES -> {
@@ -198,7 +201,7 @@ internal fun HomeScreen(
                         if (feed.tasks.today.isEmpty() && unread.isEmpty()) item {
                             Hint(if (fetchResult == null) noData else "새 알림이 없어요.")
                         }
-                        items(feed.tasks.today) { TaskRow(it, now, open, true) }
+                        items(feed.tasks.today) { TaskRow(it, now, openAssignment, true) }
                         items(unread) { NewsRow(it, true, showNews) }
                     }
                 }
@@ -272,9 +275,9 @@ private fun TaskRow(task: LmsAssignment, now: ZonedDateTime, open: (String?) -> 
         }
         if (today || late == LateStatus.OPEN) {
             val hasLink = !task.htmlUrl.isNullOrBlank()
-            Button({ open(if (hasLink) task.htmlUrl else LmsConfig.baseUrl) },
+            Button({ open(task.htmlUrl) },
                 Modifier.align(Alignment.End), colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)) {
-                Text(if (hasLink) "제출하러 가기" else "학교 LMS 열기")
+                Text(if (hasLink) "제출하러 가기" else "과제 링크 안내")
             }
         }
     }

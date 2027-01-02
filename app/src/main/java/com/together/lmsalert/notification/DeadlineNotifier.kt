@@ -5,6 +5,9 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.Manifest
+import android.app.PendingIntent
+import com.together.lmsalert.AssignmentActivity
+import com.together.lmsalert.assignmentLink
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -54,7 +57,7 @@ object NotificationChannels {
 }
 
 object LmsNotifier {
-    fun notifyDeadline(context: Context, id: Int, title: String, content: String) {
+    fun notifyDeadline(context: Context, id: Int, title: String, content: String, key: String?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
@@ -67,6 +70,14 @@ object LmsNotifier {
             .setContentTitle(title)
             .setContentText(content)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .apply {
+                if (key != null) {
+                    val target = AssignmentActivity.notificationIntent(context, key)
+                    setContentIntent(PendingIntent.getActivity(
+                        context, id, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ))
+                }
+            }
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(id, notification)
@@ -84,12 +95,13 @@ class DeadlineWorker(
         val scheduler = (applicationContext as LmsAlertApp).container.deadlineScheduler
         val due = inputData.getLong(KEY_DUE, Long.MAX_VALUE)
         if (!isStopped && scheduler.accepts(tags) && System.currentTimeMillis() < due) {
-            LmsNotifier.notifyDeadline(applicationContext, id, title, content)
+            LmsNotifier.notifyDeadline(applicationContext, id, title, content, inputData.getString(KEY_ASSIGNMENT))
         }
         return Result.success()
     }
 
     companion object {
+        const val KEY_ASSIGNMENT = "assignment_key"
         const val KEY_DUE = "due"
         const val KEY_ID = "id"
         const val KEY_TITLE = "title"
@@ -142,7 +154,9 @@ class DeadlineScheduler(private val context: Context) {
             Json.decodeFromString<List<LmsAssignment>>(store.getString("tasks", null) ?: "[]")
         } else emptyList()
         val now = Instant.now()
-        val tasks = mergeDeadlines(previous, result, now)
+        val tasks = mergeDeadlines(previous, result, now).map {
+            it.copy(htmlUrl = assignmentLink(LmsConfig.baseUrl, it.htmlUrl))
+        }
         val plans = plansFor(scope, tasks, preferences.reminderTimes)
         // Publish the new allowlist before cancellation so a racing worker can reject stale work.
         check(store.edit().putString("scope", scope)
@@ -150,7 +164,7 @@ class DeadlineScheduler(private val context: Context) {
             .putStringSet("tokens", plans.map { it.token }.toSet()).commit())
         val active = manager.getWorkInfosByTag(DEADLINE_TAG).get()
             .filterNot { it.state.isFinished }
-            .associate { work -> work.id to work.tags.firstOrNull { it.startsWith("plan:") } }
+            .associate { work -> work.id to work.tags.firstOrNull { it.startsWith("plan-v2:") } }
         val changes = reconcile(active, plans, now)
         changes.cancel.forEach { manager.cancelWorkById(it).result.get() }
         for (plan in changes.enqueue) {
@@ -160,6 +174,7 @@ class DeadlineScheduler(private val context: Context) {
                 .addTag(plan.token)
                 .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
                 .setInputData(workDataOf(
+                    DeadlineWorker.KEY_ASSIGNMENT to plan.assignmentKey,
                     DeadlineWorker.KEY_DUE to plan.due.toEpochMilli(),
                     DeadlineWorker.KEY_ID to plan.name.hashCode(),
                     DeadlineWorker.KEY_TITLE to plan.title,
@@ -167,6 +182,14 @@ class DeadlineScheduler(private val context: Context) {
                 )).build()
             manager.enqueueUniqueWork(plan.name, ExistingWorkPolicy.REPLACE, request).result.get()
         }
+    }
+
+    internal fun assignmentUrl(key: String): String? {
+        val scope = store.getString("scope", null) ?: return null
+        val raw = store.getString("tasks", null) ?: return null
+        return runCatching {
+            resolveAssignment(scope, Json.decodeFromString<List<LmsAssignment>>(raw), key)
+        }.getOrNull()
     }
 
     internal fun accepts(tags: Set<String>): Boolean {

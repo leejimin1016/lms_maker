@@ -71,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.together.lmsalert.AssignmentActivity
 import com.together.lmsalert.calendar.PersonalEvent
 import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.model.LmsAssignment
@@ -194,6 +195,7 @@ private fun CalendarScreen(
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var showAddDialog by remember { mutableStateOf(false) }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
     val now = rememberDeadlineClock(assignments)
     val zoneId = now.zone
     val selectedEvents = personalEvents.filter { it.includesDate(selectedDate) }
@@ -340,7 +342,9 @@ private fun CalendarScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     selectedAssignments.forEach { assignment ->
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                context.startActivity(AssignmentActivity.intentFor(context, assignment.htmlUrl))
+                            },
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = CardSurface),
                         ) {

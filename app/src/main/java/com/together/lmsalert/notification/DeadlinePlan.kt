@@ -22,17 +22,23 @@ internal fun mergeDeadlines(
     return (retained + result?.assignments.orEmpty())
         .associateBy { it.courseId to it.id }.values
         .filter { it.submissionState != SubmissionState.SUBMITTED && it.dueAt?.isAfter(now) == true }
-        .map { it.copy(htmlUrl = null) }
 }
 
+internal fun assignmentKey(scope: String, task: LmsAssignment): String =
+    "$scope/${task.courseId}/${task.id}"
+
+internal fun resolveAssignment(scope: String, tasks: List<LmsAssignment>, key: String): String? =
+    tasks.firstOrNull { assignmentKey(scope, it) == key }?.htmlUrl
+
 internal data class DeadlinePlan(
+    val assignmentKey: String,
     val name: String,
     val trigger: Instant,
     val due: Instant,
     val title: String,
     val content: String,
 ) {
-    val token = "plan:" + UUID.nameUUIDFromBytes(
+    val token = "plan-v2:" + UUID.nameUUIDFromBytes(
         "$name\u0000$trigger\u0000$title\u0000$content".toByteArray()
     )
 }
@@ -47,6 +53,7 @@ internal fun plansFor(
         val due = task.dueAt ?: return@flatMap emptyList()
         timings.map { timing ->
             DeadlinePlan(
+                assignmentKey(scope, task),
                 "deadline_${scope}_${task.courseId}_${task.id}_${timing.name}",
                 due.minus(Duration.ofMinutes(timing.minutesBefore)),
                 due,
