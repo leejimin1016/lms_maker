@@ -70,7 +70,7 @@ object LmsAdapterFactory {
         return when {
             coursemosHosts.any { baseUrl.contains(it, ignoreCase = true) } -> CoursemosAdapter(cookieJar)
             blackboardHosts.any { baseUrl.contains(it, ignoreCase = true) } -> BlackboardAdapter(cookieJar)
-            genericWebHosts.any { baseUrl.contains(it, ignoreCase = true) } -> GenericWebLmsAdapter(cookieJar)
+            genericWebHosts.any { baseUrl.contains(it, ignoreCase = true) } -> EclassAdapter(cookieJar)
             else -> LmsApiClient(cookieJar)
         }
     }
