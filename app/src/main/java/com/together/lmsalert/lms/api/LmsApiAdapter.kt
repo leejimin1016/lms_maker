@@ -46,9 +46,12 @@ object LmsAdapterFactory {
         "coursemos.kr",
     )
 
+    private val blackboardHosts = setOf(
+        "lms.korea.ac.kr",
+    )
+
     private val genericWebHosts = setOf(
         "e-campus.khu.ac.kr",
-        "lms.korea.ac.kr",
         "ecampus.konkuk.ac.kr",
         "lms.ssu.ac.kr",
         "eclass.hufs.ac.kr",
@@ -68,6 +71,7 @@ object LmsAdapterFactory {
         val baseUrl = LmsConfig.currentSchool.baseUrl
         return when {
             coursemosHosts.any { baseUrl.contains(it, ignoreCase = true) } -> CoursemosAdapter(cookieJar)
+            blackboardHosts.any { baseUrl.contains(it, ignoreCase = true) } -> BlackboardAdapter(cookieJar)
             genericWebHosts.any { baseUrl.contains(it, ignoreCase = true) } -> GenericWebLmsAdapter(cookieJar)
             else -> LmsApiClient(cookieJar)
         }
