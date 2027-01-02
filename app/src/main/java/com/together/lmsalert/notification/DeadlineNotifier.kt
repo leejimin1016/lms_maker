@@ -15,9 +15,13 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.together.lmsalert.calendar.PersonalEvent
 import com.together.lmsalert.lms.model.LmsAssignment
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 /**
@@ -99,7 +103,10 @@ class DeadlineScheduler(private val context: Context) {
     fun scheduleAll(assignments: List<LmsAssignment>, selectedLabels: Set<String>) {
         val workManager = WorkManager.getInstance(context)
         val timings = selectedLabels.mapNotNull { ReminderTiming.fromLabel(it) }
-        if (timings.isEmpty()) return
+        if (timings.isEmpty()) {
+            workManager.cancelAllWorkByTag(DEADLINE_TAG)
+            return
+        }
 
         val now = Instant.now()
         assignments.forEach { assignment ->
@@ -111,6 +118,7 @@ class DeadlineScheduler(private val context: Context) {
 
                 val workName = "deadline_${assignment.id}_${timing.name}"
                 val request = OneTimeWorkRequestBuilder<DeadlineWorker>()
+                    .addTag(DEADLINE_TAG)
                     .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
                     .setInputData(
                         workDataOf(
@@ -128,5 +136,42 @@ class DeadlineScheduler(private val context: Context) {
                 )
             }
         }
+    }
+
+    /**
+     * 캘린더에 추가된 개인 일정의 알림을 WorkManager에 예약한다.
+     */
+    fun schedulePersonalEvent(event: PersonalEvent) {
+        val timing = ReminderTiming.fromLabel(event.reminder) ?: return
+        val date = runCatching { LocalDate.parse(event.startDate) }.getOrNull() ?: return
+        val time = runCatching { LocalTime.parse(event.time) }.getOrDefault(LocalTime.of(9, 0))
+        val eventAt = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant()
+        val triggerAt = eventAt.minus(Duration.ofMinutes(timing.minutesBefore))
+        val delayMs = Duration.between(Instant.now(), triggerAt).toMillis()
+        if (delayMs <= 0L) return
+
+        val workName = "personal_event_${event.id}"
+        val request = OneTimeWorkRequestBuilder<DeadlineWorker>()
+            .addTag(PERSONAL_EVENT_TAG)
+            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+            .setInputData(
+                workDataOf(
+                    DeadlineWorker.KEY_ID to workName.hashCode(),
+                    DeadlineWorker.KEY_TITLE to "개인 일정 · ${timing.label}",
+                    DeadlineWorker.KEY_CONTENT to event.title,
+                ),
+            )
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            workName,
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
+    }
+
+    companion object {
+        private const val DEADLINE_TAG = "lms_deadline_work"
+        private const val PERSONAL_EVENT_TAG = "lms_personal_event_work"
     }
 }

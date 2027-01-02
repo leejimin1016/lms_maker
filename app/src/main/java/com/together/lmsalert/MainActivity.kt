@@ -1,8 +1,14 @@
 package com.together.lmsalert
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,7 +55,19 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    val permissionLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.RequestPermission(),
+                    ) { /* 사용자가 허용/거부한 결과를 시스템이 기억함 */ }
+
                     LaunchedEffect(Unit) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.POST_NOTIFICATIONS,
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
                         loggedIn = container.sessionManager.isLoggedIn()
                         if (loggedIn) {
                             syncNow()
@@ -88,6 +106,7 @@ class MainActivity : ComponentActivity() {
                             personalEvents = personalEvents,
                             onAddPersonalEvent = { event ->
                                 personalEvents = container.personalEventStore.add(event)
+                                container.deadlineScheduler.schedulePersonalEvent(event)
                             },
                             onRefresh = { if (loggedIn) syncNow() else showLogin = true },
                             onOpenLogin = { showLogin = true },
