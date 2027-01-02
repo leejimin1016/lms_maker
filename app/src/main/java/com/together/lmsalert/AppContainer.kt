@@ -15,6 +15,7 @@ import com.together.lmsalert.calendar.PersonalEventStore
 import com.together.lmsalert.lms.auth.WebViewCookieJar
 import com.together.lmsalert.notification.DeadlineScheduler
 import com.together.lmsalert.notification.NotificationChannels
+import com.together.lmsalert.notification.LmsNotifier
 import com.together.lmsalert.sync.SyncScheduler
 import com.together.lmsalert.sync.LmsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +43,7 @@ class AppContainer(context: Context) : MainActions {
         snapshots = database.snapshots(),
         sessionId = cookieStore::sessionId,
         fetch = { apiClient.fetchAll() },
+        notifyChanges = { LmsNotifier.notifyChanges(context, it) },
         updateDeadlines = deadlineScheduler::applySnapshot,
         clearDeadlines = deadlineScheduler::clear,
     )

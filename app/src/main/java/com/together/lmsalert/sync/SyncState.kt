@@ -9,6 +9,7 @@ data class SyncState(
     val phase: SyncPhase = SyncPhase.IDLE,
     val data: LmsFetchResult? = null,
     val lastSuccess: Instant? = null,
+    val history: AssignmentHistory = AssignmentHistory(),
 ) {
     val message: String? get() = when (phase) {
         SyncPhase.IDLE -> null

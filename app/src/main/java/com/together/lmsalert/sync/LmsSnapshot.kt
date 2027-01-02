@@ -4,7 +4,12 @@ import androidx.room.*
 import com.together.lmsalert.lms.model.LmsFetchResult
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import java.time.Instant
+
+@kotlinx.serialization.Serializable
+private data class StoredResult(val result: LmsFetchResult, val history: AssignmentHistory)
 
 // Replace the whole merged result atomically, including successful empty sections.
 // Each session has only one active account, even when a provider changes identity.
@@ -21,9 +26,13 @@ data class LmsSnapshot(
     val lastSuccess: String?,
 ) {
     fun restore(): SyncState {
-        val data = json.decodeFromString<LmsFetchResult>(payload)
+        val root = json.parseToJsonElement(payload).jsonObject
+        // Snapshots saved before change tracking contain the raw LMS result.
+        val stored = if ("result" in root) json.decodeFromJsonElement<StoredResult>(root)
+            else StoredResult(json.decodeFromJsonElement<LmsFetchResult>(root), AssignmentHistory())
+        val data = stored.result
         require(account == key(data))
-        return SyncState(data = data, lastSuccess = lastSuccess?.let(Instant::parse))
+        return SyncState(data = data, history = stored.history, lastSuccess = lastSuccess?.let(Instant::parse))
     }
 
     companion object {
@@ -32,7 +41,7 @@ data class LmsSnapshot(
 
         fun from(school: String, session: String, state: SyncState): LmsSnapshot {
             val data = requireNotNull(state.data)
-            return LmsSnapshot(school, session, key(data), json.encodeToString(data), state.lastSuccess?.toString())
+            return LmsSnapshot(school, session, key(data), json.encodeToString(StoredResult(data, state.history)), state.lastSuccess?.toString())
         }
     }
 }

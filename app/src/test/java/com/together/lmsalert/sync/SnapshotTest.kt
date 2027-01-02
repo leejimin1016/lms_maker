@@ -2,6 +2,8 @@ package com.together.lmsalert.sync
 
 import com.together.lmsalert.lms.model.*
 import kotlinx.coroutines.*
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
@@ -23,8 +25,58 @@ class SnapshotTest {
         "student", listOf(LmsCourse(1, "A"), LmsCourse(2, "B")), listOf(task, other),
         listOf(LmsAnnouncement(3, 1, "A", "test", "body", Instant.EPOCH)), accountId = 11,
     )
+    private val notices = mutableListOf<AssignmentChange>()
     private fun CoroutineScope.repo(fetch: suspend () -> LmsFetchResult = { error("offline") }) =
-        LmsRepository(this, { school }, fetch, { _, _ -> }, {}, dao, { session })
+        LmsRepository(this, { school }, fetch, { _, _ -> }, {}, dao, { session }, { notices.addAll(it) })
+
+    @Test fun preUpgradeSnapshotIsUsedAsBaseline() = runBlocking {
+        val old = LmsSnapshot(school, session, "CANVAS:11", Json.encodeToString(data), Instant.EPOCH.toString())
+        dao.save(old)
+        assertEquals(Instant.EPOCH, old.restore().lastSuccess)
+        repo { data.copy(assignments = listOf(other), completeCalendar = true) }.refresh()
+        assertEquals(ChangeKind.DELETED, notices.single().kind)
+        assertEquals(task, notices.single().before)
+    }
+
+    @Test fun changesSurviveRestartWithoutRepeatingOrCrossingAccounts() = runBlocking {
+        val first = data.copy(completeCourseIds = setOf(1L, 2L))
+        repo { first }.refresh()
+        repo { first }.refresh()
+        assertTrue(notices.isEmpty())
+        val moved = task.copy(dueAt = Instant.EPOCH.plusSeconds(3600))
+        val added = task.copy(id = 7, dueAt = null)
+        val next = first.copy(assignments = listOf(moved, added))
+        repo { next }.refresh()
+        repo { next }.refresh()
+        repo { first.copy(accountId = 12) }.refresh()
+        assertEquals(listOf(ChangeKind.DEADLINE, ChangeKind.NEW, ChangeKind.DELETED), notices.map { it.kind })
+        assertEquals(task, notices.first().before)
+        assertEquals(moved, notices.first().after)
+        assertEquals(other, notices.last().before)
+        assertTrue(notices.first().describe(java.time.ZoneOffset.UTC).contains("A · report\n1970.01.01 00:00 → 1970.01.01 01:00"))
+        assertTrue(notices[1].describe().contains("없음 → 마감 미정"))
+    }
+
+    @Test fun incompleteListsNeverImplyDeletionOrDuplicateNewAssignments() = runBlocking {
+        repo { data }.refresh()
+        repo { data.copy(assignments = listOf(task), failedCourseIds = setOf(2L)) }.refresh()
+        repo { data.copy(assignments = emptyList(), calendarFailed = true) }.refresh()
+        repo { data.copy(assignments = emptyList()) }.refresh()
+        repo { data }.refresh()
+        assertTrue(notices.isEmpty())
+        repo { data.copy(assignments = emptyList(), completeCourseIds = setOf(1L),
+            failedCourseIds = setOf(2L)) }.refresh()
+        assertEquals(listOf(task), notices.map { it.before })
+    }
+
+    @Test fun firstSuccessfulReadOfFailedSectionIsSilent() = runBlocking {
+        repo { data.copy(assignments = listOf(task), failedCourseIds = setOf(2L)) }.refresh()
+        repo { data }.refresh()
+        session = "new"
+        repo { data.copy(assignments = emptyList(), calendarFailed = true) }.refresh()
+        repo { data }.refresh()
+        assertTrue(notices.isEmpty())
+    }
 
     @Test fun workerSnapshotVisibleBeforeNetworkAndAfterFailure() = runBlocking {
         val worker = repo { data }

@@ -21,6 +21,7 @@ class LmsRepository(
     private val clearDeadlines: suspend () -> Unit,
     private val snapshots: SnapshotDao? = null,
     private val sessionId: () -> String = { "" },
+    private val notifyChanges: (List<AssignmentChange>) -> Unit = {},
 ) {
     private val lock = Mutex()
     private val current = MutableStateFlow(SyncState())
@@ -142,7 +143,9 @@ class LmsRepository(
                     snapshots?.clear()
                     clearDeadlines()
                 }
-                val merged = previous.accept(fresh, Instant.now())
+                val accepted = previous.accept(fresh, Instant.now())
+                val comparison = AssignmentChangeDetector.compare(previous, fresh, checkNotNull(accepted.data))
+                val merged = accepted.copy(history = comparison.history)
                 previous = merged
                 val saved = try {
                     snapshots?.save(LmsSnapshot.from(base, session, merged))
@@ -151,6 +154,14 @@ class LmsRepository(
                     throw e
                 } catch (_: Exception) {
                     false // Still publish fresh data and schedule reminders, then let the worker retry.
+                }
+                // Commit the baseline before delivery so a worker retry cannot announce it twice.
+                if (saved && matches() && comparison.changes.isNotEmpty()) {
+                    try {
+                        notifyChanges(comparison.changes)
+                    } catch (_: SecurityException) {
+                        // Notification permission can be revoked while a sync is running.
+                    }
                 }
                 // The scheduler has its own persisted fallback. Cached UI rows are not fresh evidence.
                 updateDeadlines(base, fresh)

@@ -3,6 +3,9 @@ package com.together.lmsalert.notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import com.together.lmsalert.MainActivity
+import com.together.lmsalert.sync.AssignmentChange
 import android.content.pm.PackageManager
 import android.Manifest
 import android.app.PendingIntent
@@ -39,6 +42,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 object NotificationChannels {
+    const val CHANGE_CHANNEL_ID = "lms_assignment_changes"
     const val DEADLINE_CHANNEL_ID = "lms_deadlines"
 
     fun ensureCreated(context: Context) {
@@ -52,11 +56,38 @@ object NotificationChannels {
                 description = "선택한 마감 알림 시점에 과제 알림을 보냅니다."
             }
             manager.createNotificationChannel(channel)
+            manager.createNotificationChannel(NotificationChannel(
+                CHANGE_CHANNEL_ID, "과제 등록·변경·삭제", NotificationManager.IMPORTANCE_DEFAULT,
+            ))
         }
     }
 }
 
 object LmsNotifier {
+    fun notifyChanges(context: Context, changes: List<AssignmentChange>) {
+        if (changes.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) return
+
+        val title = if (changes.size == 1) changes.single().kind.label else "과제 변경 ${changes.size}건"
+        val body = changes.joinToString("\n\n") { it.describe() }
+        val intent = PendingIntent.getActivity(
+            context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, NotificationChannels.CHANGE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(intent)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(NotificationChannels.CHANGE_CHANNEL_ID, body.hashCode(), notification)
+    }
+
     fun notifyDeadline(context: Context, id: Int, title: String, content: String, key: String?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
