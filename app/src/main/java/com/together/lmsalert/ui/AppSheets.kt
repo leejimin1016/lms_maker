@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -404,19 +406,21 @@ fun AllAssignmentsSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFFF6F2FA),
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp),
+                .padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("미제출 과제 전체", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+            item {
+                Text("미제출 과제 전체", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+            }
             if (sorted.isEmpty()) {
-                Text("표시할 미제출 과제가 없습니다.", fontSize = 14.sp, color = TextSecondary)
+                item {
+                    Text("표시할 미제출 과제가 없습니다.", fontSize = 14.sp, color = TextSecondary)
+                }
             } else {
-                sorted.forEach { assignment ->
+                items(sorted, key = { it.id }) { assignment ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -434,6 +438,7 @@ fun AllAssignmentsSheet(
                     }
                 }
             }
+            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
@@ -453,19 +458,21 @@ fun AllAnnouncementsSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFFF6F2FA),
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp),
+                .padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("과목 공지 전체", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+            item {
+                Text("과목 공지 전체", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+            }
             if (sorted.isEmpty()) {
-                Text("표시할 공지가 없습니다.", fontSize = 14.sp, color = TextSecondary)
+                item {
+                    Text("표시할 공지가 없습니다.", fontSize = 14.sp, color = TextSecondary)
+                }
             } else {
-                sorted.forEach { notice ->
+                items(sorted, key = { it.id }) { notice ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -483,6 +490,7 @@ fun AllAnnouncementsSheet(
                     }
                 }
             }
+            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
