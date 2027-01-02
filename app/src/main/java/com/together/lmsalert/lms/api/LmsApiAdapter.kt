@@ -65,7 +65,7 @@ object LmsAdapterFactory {
         "eclass.dongduk.ac.kr",
         "lms.gnu.ac.kr",
         "clms.dankook.ac.kr",
-        "apps.jnu.ac.kr",
+        "sel.jnu.ac.kr",
         "dcs-lcms.cnu.ac.kr",
         "e-cyber.catholic.ac.kr",
         "skuniv.koer.kr",

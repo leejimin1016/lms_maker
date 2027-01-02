@@ -46,7 +46,7 @@ object LmsConfig {
         SchoolProfile(name = "단국대학교", baseUrl = "https://clms.dankook.ac.kr/"),
         SchoolProfile(name = "부산대학교", baseUrl = "https://plato.pusan.ac.kr/"),
         SchoolProfile(name = "경북대학교", baseUrl = "https://lms.knu.ac.kr/"),
-        SchoolProfile(name = "전남대학교", baseUrl = "https://apps.jnu.ac.kr/"),
+        SchoolProfile(name = "전남대학교", baseUrl = "https://sel.jnu.ac.kr/"),
         SchoolProfile(name = "충남대학교", baseUrl = "https://dcs-lcms.cnu.ac.kr/"),
         // 추가: 서성한 · 국숭세단+과기 · 광명상가+여대 · 지거국 · 한서삼/인가경
         SchoolProfile(name = "서강대학교", baseUrl = "https://eclass.sogang.ac.kr/"),
