@@ -229,17 +229,22 @@ fun DeadlineReminderSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PersonalEventSheet(
+    existing: PersonalEvent?,
     selectedDate: LocalDate,
     onSave: (PersonalEvent) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var title by remember { mutableStateOf("") }
-    var startDate by remember { mutableStateOf(selectedDate) }
-    var endDate by remember { mutableStateOf(selectedDate) }
-    var time by remember { mutableStateOf("09:00") }
-    var reminder by remember { mutableStateOf("10분 전") }
-    var repeatEnabled by remember { mutableStateOf(false) }
+    var title by remember { mutableStateOf(existing?.title.orEmpty()) }
+    var startDate by remember { mutableStateOf(existing?.startDate?.let { LocalDate.parse(it) } ?: selectedDate) }
+    var endDate by remember { mutableStateOf(existing?.endDate?.let { LocalDate.parse(it) } ?: selectedDate) }
+    var time by remember { mutableStateOf(existing?.time ?: "09:00") }
+    var reminder by remember { mutableStateOf(existing?.reminder ?: "10분 전") }
+    var repeatEnabled by remember { mutableStateOf(existing?.repeat == true) }
+    var frequency by remember { mutableStateOf(existing?.frequency ?: "매주") }
+    var until by remember { mutableStateOf(existing?.until?.let { LocalDate.parse(it) }) }
+    var kind by remember { mutableStateOf(existing?.kind ?: "개인") }
+    var place by remember { mutableStateOf(existing?.place.orEmpty()) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -247,12 +252,12 @@ fun PersonalEventSheet(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("개인 일정 추가", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+            Text(if (existing == null) "일정 추가" else "일정 수정", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -345,8 +350,8 @@ fun PersonalEventSheet(
                         label = "알림",
                         value = reminder,
                         onClick = {
-                            val idx = ReminderOptions.indexOf(reminder)
-                            reminder = ReminderOptions[(idx + 1) % ReminderOptions.size]
+                            val options = ReminderOptions + "없음"
+                            reminder = options[(options.indexOf(reminder) + 1) % options.size]
                         },
                     )
                     HorizontalDivider(color = Color(0xFFF0F2F7))
@@ -364,11 +369,30 @@ fun PersonalEventSheet(
                 }
             }
 
+            SheetInfoRow(icon = Icons.Filled.CalendarMonth, label = "일정 유형", value = kind, onClick = {
+                val options = listOf("개인", "중간고사", "기말고사", "퀴즈", "시험")
+                kind = options[(options.indexOf(kind) + 1) % options.size]
+            })
+            OutlinedTextField(place, { place = it }, label = { Text("장소 (선택)") }, singleLine = true)
+            if (repeatEnabled) {
+                SheetInfoRow(icon = Icons.Filled.Repeat, label = "주기", value = frequency, onClick = {
+                    frequency = when (frequency) { "매일" -> "매주"; "매주" -> "매월"; else -> "매일" }
+                })
+                SheetInfoRow(icon = Icons.Filled.CalendarMonth, label = "마지막 반복일", value = until?.toString() ?: "계속", onClick = {
+                    val day = until ?: startDate
+                    DatePickerDialog(context, { _, y, m, d -> until = maxOf(startDate, LocalDate.of(y, m + 1, d)) },
+                        day.year, day.monthValue - 1, day.dayOfMonth).show()
+                })
+                if (until != null) androidx.compose.material3.TextButton({ until = null }) { Text("종료일 해제") }
+            }
             Button(
                 onClick = {
                     if (title.isNotBlank()) {
                         onSave(
                             PersonalEvent(
+                                id = existing?.id ?: java.util.UUID.randomUUID().toString(),
+                                frequency = frequency, kind = kind, place = place.trim(),
+                                until = until?.takeIf { repeatEnabled }?.let { maxOf(startDate, it).toString() },
                                 title = title.trim(),
                                 startDate = startDate.toString(),
                                 endDate = endDate.toString(),

@@ -31,6 +31,7 @@ class BlackboardAdapter internal constructor(
         LmsConfig.baseUrl,
     )
 
+    private var studentId: String? = null
     private val schoolName = LmsConfig.currentSchool.name
     override val provider = LmsProvider.BLACKBOARD
     private val api = "${base}learn/api/public/"
@@ -82,6 +83,7 @@ class BlackboardAdapter internal constructor(
         val name = user.obj("name")?.let {
             it.text("family").orEmpty() + it.text("given").orEmpty()
         }
+        studentId = user.text("id")
         CanvasUserDto(localId(checkNotNull(user.text("id"))), name?.ifBlank { null })
     }
 
@@ -131,7 +133,16 @@ class BlackboardAdapter internal constructor(
                 gradeColumnId = column.text("id"),
             )
         }
-        tasks.values.toList()
+        val student = studentId?.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
+        tasks.values.map { task ->
+            val col = task.gradeColumnId?.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
+            if (student == null || col == null) return@map task
+            optionalSection {
+                val rows = pages("v2/courses/$courseKey/gradebook/columns/$col/attempts?userId=$student&limit=100")
+                check(rows.all { it.text("userId") == student })
+                task.attempts(rows.map { it.text("status").orEmpty() })
+            } ?: task.copy(submissionDetail = "제출 상태 조회 실패")
+        }
     }
 
     override suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> =

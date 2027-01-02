@@ -67,6 +67,9 @@ data class LmsAssignment(
     val closesAt: Instant? = null,
     val gradeColumnId: String? = null,
     @kotlinx.serialization.Transient val appCompleted: Boolean = false,
+    val submissionDetail: String? = null,
+    val examType: String? = null,
+    val location: String? = null,
 )
 
 /**
@@ -110,6 +113,11 @@ data class LmsFetchResult(
     val failedCourseIds: Set<Long> = emptySet(),
     val calendarFailed: Boolean = false,
     val announcementsFailed: Boolean = false,
+    val meetings: List<ClassMeeting>? = null,
+    val materials: List<StudyFile>? = null,
+    val grades: List<GradeItem>? = null,
+    val exams: List<LmsAssignment> = emptyList(),
+    val unavailable: Set<String> = emptySet(),
 )
 
 @Serializable
@@ -120,4 +128,45 @@ data class HomeLecture(
     val completed: Boolean,
     val url: String?,
     val courseId: Long = 0L,
+    val attendance: String? = null,
+    @Serializable(with = InstantSerializer::class) val deadline: Instant? = null,
+    val activityId: String = "",
 )
+
+@Serializable
+data class ClassMeeting(val courseId: Long, val day: Int, val start: String, val end: String,
+    val room: String = "", val date: String? = null)
+
+@Serializable
+data class StudyFile(val courseId: Long, val course: String, val name: String, val url: String, val source: String)
+
+@Serializable
+data class GradeItem(val courseId: Long, val name: String, val score: Double?, val maximum: Double?,
+    val group: String, val weight: Double?, val groupId: String = group)
+
+fun examKind(title: String): String? = when {
+    Regex("중간(고사|시험|평가)|midterm", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "중간고사"
+    Regex("기말(고사|시험|평가)|final exam", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "기말고사"
+    Regex("퀴즈|quiz", RegexOption.IGNORE_CASE).containsMatchIn(title) -> "퀴즈"
+    title.contains("시험") -> "시험"
+    else -> null
+}
+
+fun LmsFetchResult.calendarRows(): List<LmsAssignment> {
+    val remaining = exams.toMutableList()
+    val rows = assignments.map { task ->
+        val exam = remaining.firstOrNull {
+            task.courseId == it.courseId && (task.id == it.id ||
+                (it.htmlUrl != null && task.htmlUrl == it.htmlUrl) ||
+                (task.title.trim() == it.title.trim() &&
+                    (task.dueAt == it.dueAt || (examKind(task.title) != null &&
+                        assignments.count { other -> other.courseId == task.courseId && other.title == task.title } == 1))))
+        }
+        if (exam == null) task else {
+            remaining.remove(exam)
+            task.copy(examType = exam.examType, location = exam.location ?: task.location,
+                dueAt = exam.dueAt ?: task.dueAt, htmlUrl = task.htmlUrl ?: exam.htmlUrl)
+        }
+    }
+    return rows + remaining
+}

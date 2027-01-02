@@ -42,7 +42,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 // Recheck the origin on each redirect. Never forward LMS cookies to a file host.
-private fun noticeClient(school: String): OkHttpClient {
+internal fun noticeClient(school: String): OkHttpClient {
     val origin = school.toHttpUrl()
     return OkHttpClient.Builder().followSslRedirects(false).addNetworkInterceptor { chain ->
         val request = chain.request()
@@ -55,12 +55,14 @@ private fun noticeClient(school: String): OkHttpClient {
     }.build()
 }
 
-private suspend fun saveAttachment(context: Context, client: OkHttpClient, url: String, destination: Uri) =
+internal suspend fun saveAttachment(context: Context, client: OkHttpClient, url: String, destination: Uri) =
     withContext(Dispatchers.IO) {
         client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-            check(response.isSuccessful)
+            if (response.code in listOf(401, 403)) error("로그인 또는 열람 권한이 필요해요.")
+            if (response.code in listOf(404, 410)) error("삭제되었거나 찾을 수 없는 파일이에요.")
+            check(response.isSuccessful) { "다운로드 실패" }
             val body = checkNotNull(response.body)
-            check(body.contentType()?.subtype != "html" || response.header("Content-Disposition") != null)
+            check(body.contentType()?.subtype != "html" || response.header("Content-Disposition") != null) { "로그인 상태를 확인해 주세요." }
             checkNotNull(context.contentResolver.openOutputStream(destination)).use { output ->
                 body.byteStream().copyTo(output)
             }
@@ -122,6 +124,7 @@ internal fun NoticeDetail(
                                     Text(it.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")),
                                         color = TextSecondary, fontSize = 13.sp)
                                 }
+                                SummaryPanel(notice, content.original, onOpenLink)
                                 HorizontalDivider()
                                 if (content.parts.isEmpty()) {
                                     Text("학교 LMS에서 공지 본문을 제공하지 않았어요.", color = TextSecondary)

@@ -18,7 +18,10 @@ internal fun SyncState.featureStatus(
     unknownSubmissions: Boolean = false,
 ): FeatureStatus {
     val result = data
-    if (feature !in provider.features && !(feature == LmsFeature.PROGRESS && result?.lectures != null)) {
+    val hasSubmissions = feature == LmsFeature.SUBMISSIONS && result?.assignments.orEmpty().any {
+        it.submissionState != com.together.lmsalert.lms.model.SubmissionState.UNKNOWN || it.submissionDetail != null
+    }
+    if (!hasSubmissions && feature !in provider.features && !(feature == LmsFeature.PROGRESS && result?.lectures != null)) {
         return FeatureStatus.UNSUPPORTED
     }
     if (phase == SyncPhase.EXPIRED) return FeatureStatus.EXPIRED
@@ -29,6 +32,8 @@ internal fun SyncState.featureStatus(
         LmsFeature.NEWS -> result.announcementsFailed
         else -> false
     }
+    if (feature == LmsFeature.SUBMISSIONS && result.assignments.any { it.submissionDetail == "제출 상태 조회 실패" })
+        return FeatureStatus.FAILED
     if (failed) return FeatureStatus.FAILED
     if (feature == LmsFeature.SUBMISSIONS && unknownSubmissions) return FeatureStatus.UNKNOWN
     return FeatureStatus.AVAILABLE

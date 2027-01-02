@@ -151,11 +151,14 @@ class DeadlineWorker(
         val title = inputData.getString(KEY_TITLE) ?: return Result.success()
         val content = inputData.getString(KEY_CONTENT) ?: return Result.success()
         val scheduler = (applicationContext as LmsAlertApp).container.deadlineScheduler
+        val eventId = inputData.getString("eventId")
+        if (eventId != null && !scheduler.currentEvent(eventId, id.toString())) return Result.success()
         val due = inputData.getLong(KEY_DUE, Long.MAX_VALUE)
         val assignment = inputData.getString(KEY_ASSIGNMENT)
         if (!isStopped && scheduler.accepts(tags, assignment) && System.currentTimeMillis() < due) {
             LmsNotifier.notifyDeadline(applicationContext, id, title, content, assignment)
         }
+        if (eventId != null) scheduler.advanceEvent(eventId, id.toString())
         return Result.success()
     }
 
@@ -177,7 +180,7 @@ class DeadlineScheduler(private val context: Context) {
 
     private fun session(): String = store.getString("session", null) ?: "initial"
 
-    private fun scopeFor(school: String, result: LmsFetchResult) =
+    fun scopeFor(school: String, result: LmsFetchResult) =
         deadlineScope(school, result.accountId?.toString() ?: session())
 
     private fun completed(scope: String) = completions.getStringSet(scope, null).orEmpty()
@@ -223,6 +226,7 @@ class DeadlineScheduler(private val context: Context) {
                 .putStringSet("tokens", emptySet())
                 .putString("session", UUID.randomUUID().toString())
                 .commit()
+            refreshWidget()
             // The allowlist already blocks delivery if WorkManager is temporarily unavailable.
             runCatching { manager.cancelAllWorkByTag(DEADLINE_TAG).result.get() }
             Unit
@@ -237,11 +241,28 @@ class DeadlineScheduler(private val context: Context) {
         val tasks = mergeDeadlines(previous, result, now).map {
             it.copy(htmlUrl = assignmentLink(LmsConfig.baseUrl, it.htmlUrl))
         }
-        val plans = plansFor(scope, tasks, preferences.reminderTimes, completed(scope))
+        val lectures = when {
+            result?.lectures != null -> result.lectures
+            scope == store.getString("scope", null) && (result == null || result.unavailable.any { it.endsWith("강의 진도") }) ->
+                Json.decodeFromString<List<com.together.lmsalert.lms.model.HomeLecture>>(store.getString("lectures", null) ?: "[]")
+            else -> emptyList()
+        }
+        val lead = context.getSharedPreferences("lecture_alerts", Context.MODE_PRIVATE).getString("lead", null)
+        val timing = lead?.let { ReminderTiming.fromLabel(it) }
+        val lecturePlans = lectures.mapNotNull { lecture ->
+            val due = lecture.deadline ?: return@mapNotNull null
+            if (timing == null || lecture.completed || due <= now) return@mapNotNull null
+            val name = "lecture_${scope}_${lecture.courseId}_${lecture.activityId}"
+            DeadlinePlan(name, name, due.minusSeconds(timing.minutesBefore * 60), due,
+                "${lecture.courseName} · 출석 기한 ${timing.label}", lecture.week)
+        }
+        val plans = plansFor(scope, tasks, preferences.reminderTimes, completed(scope)) + lecturePlans
         // Publish the new allowlist before cancellation so a racing worker can reject stale work.
         check(store.edit().putString("scope", scope)
+            .putString("lectures", Json.encodeToString(lectures))
             .putString("tasks", Json.encodeToString(tasks))
             .putStringSet("tokens", plans.map { it.token }.toSet()).commit())
+        refreshWidget()
         val active = manager.getWorkInfosByTag(DEADLINE_TAG).get()
             .filterNot { it.state.isFinished }
             .associate { work -> work.id to work.tags.firstOrNull { it.startsWith("plan-v2:") } }
@@ -264,8 +285,22 @@ class DeadlineScheduler(private val context: Context) {
         }
     }
 
+    internal fun refreshWidget() {
+        val scope = store.getString("scope", null).orEmpty()
+        val keys = completed(scope)
+        val rows = runCatching { Json.decodeFromString<List<LmsAssignment>>(store.getString("tasks", null) ?: "[]") }
+            .getOrDefault(emptyList())
+        val now = Instant.now()
+        TaskWidget.render(context, rows.filter { it.dueAt?.isAfter(now) == true && assignmentKey(scope, it) !in keys }
+            .sortedBy { it.dueAt }.take(3).map { assignmentKey(scope, it) to it })
+    }
+
     internal fun assignmentUrl(key: String): String? {
         val scope = store.getString("scope", null) ?: return null
+        if (key.startsWith("lecture_")) {
+            return Json.decodeFromString<List<com.together.lmsalert.lms.model.HomeLecture>>(store.getString("lectures", null) ?: "[]")
+                .firstOrNull { "lecture_${scope}_${it.courseId}_${it.activityId}" == key }?.url
+        }
         val raw = store.getString("tasks", null) ?: return null
         return runCatching {
             resolveAssignment(scope, Json.decodeFromString<List<LmsAssignment>>(raw), key)
@@ -284,33 +319,45 @@ class DeadlineScheduler(private val context: Context) {
     /**
      * 캘린더에 추가된 개인 일정의 알림을 WorkManager에 예약한다.
      */
-    fun schedulePersonalEvent(event: PersonalEvent) {
+    private val events = context.getSharedPreferences("personal_jobs", Context.MODE_PRIVATE)
+
+    @Synchronized fun cancelPersonal(id: String) {
+        events.edit().remove(id).apply()
+        manager.cancelUniqueWork("personal_event_$id")
+        manager.cancelAllWorkByTag("event:$id")
+    }
+
+    fun currentEvent(id: String, token: String) = events.getString(id, null) == token
+
+    @Synchronized fun advanceEvent(id: String, token: String) {
+        if (!currentEvent(id, token)) return
+        val event = (context.applicationContext as LmsAlertApp).container.personalEventStore.loadAll()
+            .find { it.id == id && it.repeat } ?: return
+        enqueueEvent(event, token)
+    }
+
+    @Synchronized fun schedulePersonalEvent(event: PersonalEvent) {
+        cancelPersonal(event.id)
+        val token = UUID.randomUUID().hashCode().toString()
+        events.edit().putString(event.id, token).apply()
+        enqueueEvent(event, token)
+    }
+
+    private fun enqueueEvent(event: PersonalEvent, token: String) {
         val timing = ReminderTiming.fromLabel(event.reminder) ?: return
-        val date = runCatching { LocalDate.parse(event.startDate) }.getOrNull() ?: return
-        val time = runCatching { LocalTime.parse(event.time) }.getOrDefault(LocalTime.of(9, 0))
-        val eventAt = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant()
-        val triggerAt = eventAt.minus(Duration.ofMinutes(timing.minutesBefore))
-        val delayMs = Duration.between(Instant.now(), triggerAt).toMillis()
-        if (delayMs <= 0L) return
-
-        val workName = "personal_event_${event.id}"
+        val now = Instant.now()
+        val trigger = event.nextTrigger(now, timing.minutesBefore, ZoneId.systemDefault()) ?: return
         val request = OneTimeWorkRequestBuilder<DeadlineWorker>()
-            .addTag(PERSONAL_EVENT_TAG)
-            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-            .setInputData(
-                workDataOf(
-                    DeadlineWorker.KEY_ID to workName.hashCode(),
-                    DeadlineWorker.KEY_TITLE to "개인 일정 · ${timing.label}",
-                    DeadlineWorker.KEY_CONTENT to event.title,
-                ),
-            )
-            .build()
-
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            workName,
-            ExistingWorkPolicy.REPLACE,
-            request,
-        )
+            .addTag(PERSONAL_EVENT_TAG).addTag("event:${event.id}")
+            .setInitialDelay(Duration.between(now, trigger).toMillis(), TimeUnit.MILLISECONDS)
+            .setInputData(workDataOf(
+                "eventId" to event.id,
+                DeadlineWorker.KEY_ID to token.toInt(),
+                DeadlineWorker.KEY_TITLE to "${event.kind} 일정 · ${timing.label}",
+                DeadlineWorker.KEY_CONTENT to event.title,
+                DeadlineWorker.KEY_DUE to trigger.plusSeconds(timing.minutesBefore * 60).toEpochMilli(),
+            )).build()
+        manager.enqueueUniqueWork("event:$token:$trigger", ExistingWorkPolicy.KEEP, request)
     }
 
     companion object {

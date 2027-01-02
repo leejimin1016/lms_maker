@@ -50,5 +50,5 @@ internal class HomeFeed(result: LmsFetchResult?, now: ZonedDateTime) {
     }, now)
     val unverified = DeadlineGroups(source.filter { it.submissionState == SubmissionState.UNKNOWN }, now)
     val news = result?.announcements.orEmpty().sortedByDescending { it.postedAt }
-    val lectures = result?.lectures?.filterNot { it.completed }
+    val lectures = result?.lectures?.filterNot { it.completed }?.sortedBy { it.deadline ?: java.time.Instant.MAX }
 }

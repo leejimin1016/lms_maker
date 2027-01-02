@@ -75,9 +75,27 @@ class EclassAdapter(
             throw LmsAuthException("과제 페이지를 확인할 수 없습니다.")
         }
         val courses = parseCourses(html)
-        val assignments = parseAssignments(html)
+        val dashboard = org.jsoup.Jsoup.parse(html, school.baseUrl)
+        val anchors = dashboard.select("a[href]").associateBy { it.absUrl("href") }
+        val assignments = parseAssignments(html).map { original ->
+            val row: org.jsoup.nodes.Element? = original.htmlUrl?.let { anchors[it]?.closest("tr, li, [data-assignment-id]") }
+            val course = courses.singleOrNull { it.name == row?.selectFirst(".course-name, .coursename")?.text() }
+            val task = original.copy(courseId = course?.id ?: original.courseId, courseName = course?.name ?: original.courseName,
+                location = row?.selectFirst(".location")?.text())
+            val listed = row?.let { task.statusFromPage(it.outerHtml()) }
+            if (listed != null && listed.submissionState != SubmissionState.UNKNOWN) return@map listed
+            val link = com.together.lmsalert.assignmentLink(school.baseUrl, task.htmlUrl)
+            if (link == null || !Regex("assign|report|homework|task", RegexOption.IGNORE_CASE).containsMatchIn(link)) task
+            else task.statusFromPage(fetchHtml(link))
+        }
         val announcements = parseAnnouncements(html)
+        val pageData = CoursePage(school.baseUrl)
+        pageData.collect(html, courses)
         LmsFetchResult(
+            meetings = pageData.meetings.distinct().ifEmpty { null },
+            lectures = pageData.lectures.distinctBy { it.courseId to it.activityId }.ifEmpty { null },
+            materials = pageData.materials.distinct().ifEmpty { null },
+            grades = pageData.grades.distinct().ifEmpty { null },
             provider = provider,
             userName = school.name,
             courses = courses,
@@ -105,7 +123,7 @@ class EclassAdapter(
                 val href = m.groupValues[1]
                 val text = cleanText(m.groupValues[2])
                 if (text.length < 2) return@mapNotNull null
-                val isTask = ASSIGNMENT_KEYWORDS.any { text.contains(it) || href.contains(it, ignoreCase = true) }
+                val isTask = com.together.lmsalert.lms.model.examKind(text) != null || ASSIGNMENT_KEYWORDS.any { text.contains(it) || href.contains(it, ignoreCase = true) }
                 if (!isTask) return@mapNotNull null
                 val dueInstant = parseDateNear(m.value, zone)
                 LmsAssignment(

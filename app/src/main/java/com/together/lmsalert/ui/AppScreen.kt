@@ -78,6 +78,8 @@ import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.sync.SyncState
 import com.together.lmsalert.sync.SyncPhase
 import com.together.lmsalert.lms.model.LmsAssignment
+import com.together.lmsalert.lms.model.calendarRows
+import com.together.lmsalert.lms.model.examKind
 import com.together.lmsalert.ui.theme.AppBackground
 import com.together.lmsalert.ui.theme.CardSurface
 import com.together.lmsalert.ui.theme.NavIndicator
@@ -111,6 +113,7 @@ fun AppScreen(
     reminderTimes: Set<String>,
     onReminderTimesChange: (Set<String>) -> Unit,
     personalEvents: List<PersonalEvent>,
+    onDeleteEvent: (String) -> Unit,
     onAddPersonalEvent: (PersonalEvent) -> Unit,
     onToggleCompletion: (LmsAssignment) -> Unit,
     onRefresh: () -> Unit,
@@ -164,31 +167,13 @@ fun AppScreen(
                 AppTab.CALENDAR -> CalendarScreen(
                     personalEvents = personalEvents,
                     onToggleCompletion = onToggleCompletion,
-                    assignments = fetchResult?.assignments.orEmpty(),
+                    assignments = fetchResult?.calendarRows().orEmpty(),
+                    onDeleteEvent = onDeleteEvent,
                     onAddEvent = onAddPersonalEvent,
                 )
-                AppTab.TIMETABLE -> Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text("시간표", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Text("수업 시간은 아직 연동되지 않았어요.", color = TextSecondary)
-                    if (!loggedIn) Button(onClick = onOpenLogin) { Text("학교 LMS 로그인") }
-                    else {
-                        val handler = androidx.compose.ui.platform.LocalUriHandler.current
-                        val context = androidx.compose.ui.platform.LocalContext.current
-                        TextButton(onClick = {
-                            runCatching { handler.openUri(LmsConfig.baseUrl) }.onFailure {
-                                android.widget.Toast.makeText(context, "학교 LMS를 열 수 없어요.", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }) { Text("학교 LMS에서 확인 ↗") }
-                    }
-                    fetchResult?.courses.orEmpty().forEach { course ->
-                        Text(course.name, color = TextPrimary)
-                        HorizontalDivider()
-                    }
-                }
+                AppTab.TIMETABLE -> StudyScreen(fetchResult, onOpenLogin)
                 AppTab.SETTINGS -> SettingsScreen(
+                    data = fetchResult,
                     loggedIn = loggedIn && syncState.phase != SyncPhase.EXPIRED,
                     schoolName = LmsConfig.currentSchool.name,
                     syncInterval = syncInterval,
@@ -208,10 +193,13 @@ private fun CalendarScreen(
     personalEvents: List<PersonalEvent>,
     assignments: List<LmsAssignment>,
     onToggleCompletion: (LmsAssignment) -> Unit,
+    onDeleteEvent: (String) -> Unit,
     onAddEvent: (PersonalEvent) -> Unit,
 ) {
     var currentMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
+    var editing by remember { mutableStateOf<PersonalEvent?>(null) }
+    var deleting by remember { mutableStateOf<PersonalEvent?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -314,7 +302,8 @@ private fun CalendarScreen(
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Text(
-                                                    text = day.toString(),
+                                                    text = day.toString() + if (personalEvents.any { it.includesDate(date) } ||
+                                                        assignments.any { it.dueAt?.atZone(zoneId)?.toLocalDate() == date }) "•" else "",
                                                     fontSize = 15.sp,
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                                     color = if (isSelected) Color.White else TextPrimary,
@@ -370,7 +359,9 @@ private fun CalendarScreen(
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text(assignment.courseName, fontSize = 12.sp, color = PrimaryBlue)
                                 Text(assignment.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                                CompletionButton(assignment, onToggleCompletion)
+                                val kind = assignment.examType ?: examKind(assignment.title)
+                                if (kind != null) Text(listOfNotNull(kind, assignment.location).joinToString(" · "), color = PrimaryBlue)
+                                if (assignment.id >= 0 || assignment.examType == null) CompletionButton(assignment, onToggleCompletion)
                                 val deadline = deadlineTime(assignment.dueAt, now)
                                 deadline.caption?.let { caption ->
                                     val status = if (assignment.submissionState == SubmissionState.SUBMITTED) "제출 완료" else deadline.badge
@@ -387,7 +378,11 @@ private fun CalendarScreen(
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text("${ev.time} · 알림 ${ev.reminder}", fontSize = 12.sp, color = TextSecondary)
-                                Text(ev.title, fontSize = 15.sp, color = TextPrimary)
+                                Text(listOf(ev.kind, ev.title, ev.place).filter { it.isNotBlank() }.joinToString(" · "), color = TextPrimary)
+                                Row {
+                                    TextButton({ editing = ev; showAddDialog = true }) { Text("수정") }
+                                    TextButton({ deleting = ev }) { Text("삭제") }
+                                }
                             }
                         }
                     }
@@ -396,7 +391,7 @@ private fun CalendarScreen(
         }
 
         FloatingActionButton(
-            onClick = { showAddDialog = true },
+            onClick = { editing = null; showAddDialog = true },
             containerColor = PrimaryBlue,
             contentColor = Color.White,
             shape = RoundedCornerShape(16.dp),
@@ -408,8 +403,18 @@ private fun CalendarScreen(
         }
     }
 
+    deleting?.let { event ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("일정 삭제") },
+            text = { Text("‘${event.title}’ 일정과 예약된 알림을 삭제할까요?" + if (event.repeat) " 모든 반복 회차가 삭제됩니다." else "") },
+            confirmButton = { TextButton({ onDeleteEvent(event.id); deleting = null }) { Text("삭제") } },
+            dismissButton = { TextButton({ deleting = null }) { Text("취소") } },
+        )
+    }
     if (showAddDialog) {
         PersonalEventSheet(
+            existing = editing,
             selectedDate = selectedDate,
             onSave = onAddEvent,
             onDismiss = { showAddDialog = false },
@@ -419,6 +424,7 @@ private fun CalendarScreen(
 
 @Composable
 private fun SettingsScreen(
+    data: com.together.lmsalert.lms.model.LmsFetchResult?,
     loggedIn: Boolean,
     schoolName: String,
     syncInterval: String,
@@ -496,6 +502,7 @@ private fun SettingsScreen(
 
         Spacer(Modifier.height(20.dp))
 
+        CalendarSettings(data)
         Text("알림", fontSize = 13.sp, color = TextSecondary)
         Spacer(Modifier.height(8.dp))
         SettingsRowCard(
@@ -504,6 +511,7 @@ private fun SettingsScreen(
             subtitle = if (reminderTimes.isEmpty()) "알림 없음" else reminderTimes.joinToString(", "),
             onClick = { showReminderSheet = true },
         )
+        LectureSettings()
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("새 과목 공지 알림", Modifier.weight(1f), color = TextPrimary)

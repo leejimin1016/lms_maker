@@ -36,6 +36,7 @@ interface MainActions {
     suspend fun logout()
     fun setInterval(label: String)
     suspend fun setReminders(labels: Set<String>)
+    fun removeEvent(id: String): List<PersonalEvent> = error("삭제 불가")
     fun addEvent(event: PersonalEvent): List<PersonalEvent>
 }
 
@@ -157,6 +158,11 @@ class MainViewModel(
 
     fun addEvent(event: PersonalEvent) {
         val events = actions.addEvent(event)
+        current.update { it.copy(personalEvents = events) }
+    }
+
+    fun removeEvent(id: String) {
+        val events = actions.removeEvent(id)
         current.update { it.copy(personalEvents = events) }
     }
 

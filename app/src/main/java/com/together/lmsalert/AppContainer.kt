@@ -21,6 +21,7 @@ import com.together.lmsalert.sync.LmsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * 원본 `LMSAlert.apk` 구조에 맞춘 앱 전역 의존성 컨테이너.
@@ -32,13 +33,15 @@ class AppContainer(context: Context) : MainActions {
     val cookieJar = WebViewCookieJar(cookieStore)
     private val apiClient: LmsApiAdapter
         get() = LmsAdapterFactory.create(cookieJar)
+    val export = com.together.lmsalert.calendar.GoogleExport(context)
     val deadlineScheduler = DeadlineScheduler(context)
     private val database = Room.databaseBuilder(
         context.applicationContext, LmsDatabase::class.java,
         context.noBackupFilesDir.resolve("lms-cache.db").absolutePath,
     ).build()
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val repository = LmsRepository(
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        scope = io,
         school = { LmsConfig.baseUrl },
         snapshots = database.snapshots(),
         sessionId = cookieStore::sessionId,
@@ -46,8 +49,14 @@ class AppContainer(context: Context) : MainActions {
         noticeAlertsEnabled = { preferences.noticeAlertsEnabled },
         notifyNotice = { LmsNotifier.notifyNotice(context, it) },
         notifyChanges = { LmsNotifier.notifyChanges(context, it) },
-        updateDeadlines = deadlineScheduler::applySnapshot,
-        clearDeadlines = deadlineScheduler::clear,
+        updateDeadlines = { school, data ->
+            deadlineScheduler.applySnapshot(school, data)
+            runCatching { export.sync(deadlineScheduler.scopeFor(school, data), data) }
+        },
+        clearDeadlines = {
+            deadlineScheduler.clear()
+            kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { export.disconnect() }; Unit }
+        },
     )
 
     val sessionManager = LmsSessionManager(cookieStore, {
@@ -87,7 +96,15 @@ class AppContainer(context: Context) : MainActions {
     override fun addEvent(event: PersonalEvent): List<PersonalEvent> {
         val events = personalEventStore.add(event)
         deadlineScheduler.schedulePersonalEvent(event)
+        io.launch { runCatching { export.syncManual() } }
         return events
+    }
+
+    override fun removeEvent(id: String): List<PersonalEvent> {
+        val remaining = personalEventStore.remove(id)
+        deadlineScheduler.cancelPersonal(id)
+        io.launch { runCatching { export.syncManual() } }
+        return remaining
     }
 
     init {

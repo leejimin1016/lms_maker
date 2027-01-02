@@ -35,6 +35,7 @@ data class CanvasSubmissionDto(
     @SerialName("workflow_state") val workflowState: String? = null,
     @SerialName("submitted_at") val submittedAt: String? = null,
     val missing: Boolean? = null,
+    val score: Double? = null,
 ) {
     fun toState(): SubmissionState = when {
         submittedAt != null || workflowState in setOf("submitted", "graded", "pending_review") -> SubmissionState.SUBMITTED
@@ -52,6 +53,9 @@ data class CanvasAssignmentDto(
     @SerialName("due_at") val dueAt: String? = null,
     @SerialName("html_url") val htmlUrl: String? = null,
     val submission: CanvasSubmissionDto? = null,
+    @SerialName("points_possible") val maximum: Double? = null,
+    @SerialName("assignment_group_id") val groupId: Long? = null,
+    @SerialName("quiz_id") val quizId: Long? = null,
     @SerialName("can_submit") val canSubmit: Boolean? = null,
     @SerialName("locked_for_user") val locked: Boolean? = null,
     @SerialName("unlock_at") val unlockAt: String? = null,
@@ -64,6 +68,7 @@ data class CanvasAssignmentDto(
         title = name?.takeIf { it.isNotBlank() } ?: "과제 #$id",
         dueAt = dueAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
         submissionState = submission?.toState() ?: SubmissionState.UNKNOWN,
+        examType = com.together.lmsalert.lms.model.examKind(name.orEmpty()) ?: quizId?.let { "퀴즈" },
         canSubmit = if (locked == true) false else canSubmit,
         opensAt = unlockAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
         closesAt = lockAt?.let { runCatching { Instant.parse(it) }.getOrNull() },

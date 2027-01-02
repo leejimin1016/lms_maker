@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
                             reminderTimes = state.reminderTimes,
                             onReminderTimesChange = model::setReminders,
                             personalEvents = state.personalEvents,
+                            onDeleteEvent = model::removeEvent,
                             onAddPersonalEvent = model::addEvent,
                             onToggleCompletion = model::toggleCompletion,
                             onRefresh = model::refresh,

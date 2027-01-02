@@ -129,12 +129,39 @@ class CoursemosAdapter(
     override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
         val courses = fetchActiveCourses()
         val calendar = optionalSection { fetchCalendarEvents(courses) }
+        val assignments = calendar.orEmpty().map { task ->
+            val target = com.together.lmsalert.assignmentLink(school.baseUrl, task.htmlUrl)
+            if (target == null || !target.contains("/mod/assign/view.php?") ||
+                task.courseId !in courses.map { it.id }) return@map task
+            val page = optionalSection {
+                client.newCall(Request.Builder().url(target).build()).execute().use { response ->
+                    if (response.code == 401) throw LmsAuthException("세션 만료")
+                    if (response.isSuccessful) response.body?.string() else null
+                }
+            }
+            task.statusFromPage(page)
+        }
         val announcements = optionalSection { fetchAnnouncements(courses) }
+        val pageData = CoursePage(school.baseUrl)
+        val unavailable = mutableSetOf<String>()
+        for (course in courses) {
+            val html = optionalSection {
+                val req = Request.Builder().url("${school.baseUrl}course/view.php?id=${course.id}").build()
+                client.newCall(req).execute().use { if (it.isSuccessful) it.body?.string() else null }
+            }
+            if (html == null) unavailable += "${course.name} · 강의 진도"
+            else pageData.collect(html, courses, course)
+        }
         LmsFetchResult(
+            meetings = pageData.meetings.distinct().ifEmpty { null },
+            lectures = pageData.lectures.distinctBy { it.courseId to it.activityId }.ifEmpty { null },
+            materials = pageData.materials.distinct().ifEmpty { null },
+            grades = pageData.grades.distinct().ifEmpty { null },
+            unavailable = unavailable,
             provider = provider,
             userName = school.name,
             courses = courses,
-            assignments = calendar.orEmpty(),
+            assignments = assignments,
             calendarFailed = calendar == null,
             completeCalendar = calendar != null && calendar.size < 50,
             announcements = announcements.orEmpty(),
@@ -170,6 +197,8 @@ class CoursemosAdapter(
                 dueAt = dueEpoch?.let { Instant.ofEpochSecond(it) },
                 submissionState = SubmissionState.UNKNOWN,
                 htmlUrl = url,
+                location = obj["location"]?.jsonPrimitive?.contentOrNull,
+                examType = com.together.lmsalert.lms.model.examKind(title) ?: if (url?.contains("/mod/quiz/") == true) "퀴즈" else null,
             )
         }.takeIf { it.size == events.size }
     }

@@ -16,7 +16,8 @@ import com.together.lmsalert.lms.model.SubmissionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
+import com.together.lmsalert.lms.model.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -64,8 +65,11 @@ class LmsApiClient internal constructor(
     /**
      * 특정 과목의 과제 목록을 조회한다.
      */
+    private val assessmentRows = mutableMapOf<Long, List<CanvasAssignmentDto>>()
+
     override suspend fun fetchAssignments(course: LmsCourse): List<LmsAssignment> = withContext(Dispatchers.IO) {
         val rows = pages<CanvasAssignmentDto>("api/v1/courses/${course.id}/assignments?include[]=submission&per_page=50")
+        assessmentRows[course.id] = rows.distinctBy { it.id }
         val now = Instant.now()
         rows.distinctBy { it.id }.map { dto ->
             val task = dto.toModel(course.name)
@@ -115,7 +119,15 @@ class LmsApiClient internal constructor(
             rows.orEmpty()
         }
         val announcements = optionalSection { fetchAnnouncements(courses) }
+        val extras = CanvasExtras { path -> pages<JsonObject>(path) }
+        for (course in courses) {
+            ensureActive()
+            extras.load(course, assessmentRows[course.id])
+        }
         LmsFetchResult(
+            meetings = extras.meetings, exams = extras.exams, materials = extras.files,
+            grades = extras.grades, lectures = extras.lectures.takeIf { extras.lectureData },
+            unavailable = extras.unavailable,
             provider = provider,
             userName = user.name,
             accountId = user.id,

@@ -1,0 +1,15 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:padding="12dp" android:background="#162F61">
+    <TextView android:id="@+id/task_heading" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="다가오는 과제" android:textSize="16sp" android:textStyle="bold" android:textColor="#FFFFFF" />
+    <TextView android:id="@+id/task_1" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center_vertical" android:maxLines="2" android:ellipsize="end"
+        android:textSize="13sp" android:textColor="#E5EDFF" />
+    <TextView android:id="@+id/task_2" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center_vertical" android:maxLines="2" android:ellipsize="end"
+        android:textSize="13sp" android:textColor="#E5EDFF" />
+    <TextView android:id="@+id/task_3" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center_vertical" android:maxLines="2" android:ellipsize="end"
+        android:textSize="13sp" android:textColor="#E5EDFF" />
+</LinearLayout>

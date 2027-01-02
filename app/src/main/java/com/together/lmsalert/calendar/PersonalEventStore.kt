@@ -22,10 +22,12 @@ class PersonalEventStore(context: Context) {
     }
 
     fun add(event: PersonalEvent): List<PersonalEvent> {
-        val updated = loadAll() + event
+        val updated = loadAll().filterNot { it.id == event.id } + event
         saveAll(updated)
         return updated
     }
+
+    fun remove(id: String) = loadAll().filterNot { it.id == id }.also(::saveAll)
 
     companion object {
         private const val PREFS_NAME = "lms_personal_events"

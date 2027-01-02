@@ -149,7 +149,7 @@ internal fun HomeScreen(
     val tasks = syncState.featureStatus(provider, LmsFeature.ASSIGNMENTS)
     val submissions = syncState.featureStatus(provider, LmsFeature.SUBMISSIONS,
         unknownSubmissions = feed.tasks.size == 0 && feed.unverified.size > 0)
-    val listOnly = tasks != FeatureStatus.UNSUPPORTED && submissions == FeatureStatus.UNSUPPORTED
+    val listOnly = tasks != FeatureStatus.UNSUPPORTED && (submissions == FeatureStatus.UNSUPPORTED || submissions == FeatureStatus.UNKNOWN)
     val news = syncState.featureStatus(provider, LmsFeature.NEWS)
     val lectures = syncState.featureStatus(provider, LmsFeature.PROGRESS)
     val newsEmpty = when {
@@ -230,7 +230,7 @@ internal fun HomeScreen(
                 }
             }
             if (loggedIn) {
-                val webFeatures = provider.webOnly.filterNot { it == LmsFeature.PROGRESS && feed.lectures != null }
+                val webFeatures = provider.webOnly.filterNot { (it == LmsFeature.PROGRESS && feed.lectures != null) || (it == LmsFeature.SUBMISSIONS && submissions != FeatureStatus.UNSUPPORTED) || (it == LmsFeature.TIMETABLE && !fetchResult?.meetings.isNullOrEmpty()) }
                 if (webFeatures.isNotEmpty()) {
                     Hint("앱 미지원 · " + webFeatures.joinToString(", ") { it.label })
                     TextButton(onClick = { open(LmsConfig.baseUrl) }) { Text("학교 LMS에서 확인 ↗", color = PrimaryBlue) }
@@ -285,7 +285,7 @@ internal fun HomeScreen(
                 item { Text(selected.title, fontWeight = FontWeight.Bold, fontSize = 22.sp) }
                 item { CoursePicker(catalog.options, filter, changeFilter) }
                 val webOnly = when (selected) {
-                    Panel.TASKS -> submissions == FeatureStatus.UNSUPPORTED
+                    Panel.TASKS -> tasks == FeatureStatus.UNSUPPORTED
                     Panel.NEWS -> news == FeatureStatus.UNSUPPORTED
                     Panel.CLASSES -> lectures == FeatureStatus.UNSUPPORTED
                     Panel.COMPLETED, Panel.ALERTS -> false
@@ -420,6 +420,7 @@ private fun TaskRow(task: LmsAssignment, now: ZonedDateTime, open: (String?) -> 
             SubmissionState.UNKNOWN -> Hint("제출 여부 확인 필요")
             SubmissionState.SUBMITTED -> Hint("LMS 제출 완료")
         }
+        task.submissionDetail?.let { Hint(it) }
         CompletionButton(task, toggle)
         if (task.appCompleted) return@Column
         val late = if (due != null && !due.isAfter(now)) task.lateStatus(now.toInstant()) else null
@@ -447,6 +448,8 @@ private fun TaskRow(task: LmsAssignment, now: ZonedDateTime, open: (String?) -> 
 private fun LectureRow(lecture: HomeLecture, open: (String?) -> Unit) {
     Column(Modifier.fillMaxWidth().clickable { open(lecture.url) }.padding(vertical = 8.dp)) {
         Text("${lecture.courseName} · ${lecture.week}", fontWeight = FontWeight.SemiBold)
+        val deadline = lecture.deadline?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("MM.dd HH:mm"))
+        Hint("인정 기한 ${deadline ?: "미제공"} · 출석 ${lecture.attendance ?: "미제공"}")
         val percent = lecture.percent?.takeIf { it in 0..100 }
         if (percent == null) Hint("진도 미제공") else Row(verticalAlignment = Alignment.CenterVertically) {
             LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.weight(1f), color = PrimaryBlue)
