@@ -45,6 +45,7 @@ object LmsAdapterFactory {
         "lms.kyonggi.ac.kr",
         "slms.sungshin.ac.kr",
         "cn2.hongik.ac.kr",
+        "lms.chungbuk.ac.kr",
         "coursemos.kr",
     )
 
@@ -63,6 +64,13 @@ object LmsAdapterFactory {
         "cyber.swu.ac.kr",
         "eclass.dongduk.ac.kr",
         "lms.gnu.ac.kr",
+        "clms.dankook.ac.kr",
+        "apps.jnu.ac.kr",
+        "dcs-lcms.cnu.ac.kr",
+        "e-cyber.catholic.ac.kr",
+        "skuniv.koer.kr",
+        "lms.suwings.syu.ac.kr",
+        "jnuclass.jejunu.ac.kr",
     )
 
     fun create(cookieJar: WebViewCookieJar): LmsApiAdapter {
