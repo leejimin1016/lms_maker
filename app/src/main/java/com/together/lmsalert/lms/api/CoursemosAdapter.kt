@@ -76,16 +76,55 @@ class CoursemosAdapter(
 
     override suspend fun fetchAssignments(course: LmsCourse): List<LmsAssignment> = emptyList()
 
-    override suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> = emptyList()
+    override suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> =
+        withContext(Dispatchers.IO) {
+            if (courses.isEmpty()) return@withContext emptyList()
+            val sesskey = fetchSesskey() ?: return@withContext emptyList()
+            val results = mutableListOf<LmsAnnouncement>()
+            courses.take(15).forEach { course ->
+                val payload = """[{"index":0,"methodname":"mod_forum_get_forums_by_courses","args":{"courseids":[${course.id}]}}]"""
+                val forums = callAjaxArray(sesskey, payload) ?: return@forEach
+                val noticeForum = forums.mapNotNull { it as? JsonObject }.firstOrNull { obj ->
+                    val type = obj["type"]?.jsonPrimitive?.contentOrNull
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    type == "news" || name.contains("공지")
+                } ?: return@forEach
+                val forumId = noticeForum["id"]?.jsonPrimitive?.longOrNull ?: return@forEach
+                val discPayload = """[{"index":0,"methodname":"mod_forum_get_forum_discussions","args":{"forumid":$forumId,"perpage":10}}]"""
+                val discData = callAjax(sesskey, discPayload) ?: return@forEach
+                val discussions = discData["discussions"] as? JsonArray ?: return@forEach
+                discussions.forEach { elem ->
+                    val obj = elem as? JsonObject ?: return@forEach
+                    val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@forEach
+                    val title = obj["name"]?.jsonPrimitive?.contentOrNull ?: "공지 #$id"
+                    val message = obj["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val created = obj["created"]?.jsonPrimitive?.longOrNull
+                        ?: obj["timemodified"]?.jsonPrimitive?.longOrNull
+                    results.add(
+                        LmsAnnouncement(
+                            id = id,
+                            courseId = course.id,
+                            courseName = course.name,
+                            title = title,
+                            message = message,
+                            postedAt = created?.let { Instant.ofEpochSecond(it) },
+                            htmlUrl = "${LmsConfig.baseUrl}mod/forum/discuss.php?d=$id",
+                        ),
+                    )
+                }
+            }
+            results.sortedByDescending { it.postedAt }
+        }
 
     override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
         val courses = runCatching { fetchActiveCourses() }.getOrDefault(emptyList())
         val assignments = runCatching { fetchCalendarEvents(courses) }.getOrDefault(emptyList())
+        val announcements = runCatching { fetchAnnouncements(courses) }.getOrDefault(emptyList())
         LmsFetchResult(
             userName = LmsConfig.currentSchool.name,
             courses = courses,
             assignments = assignments,
-            announcements = emptyList(),
+            announcements = announcements,
         )
     }
 
@@ -152,6 +191,25 @@ class CoursemosAdapter(
                 val error = first["error"]?.jsonPrimitive?.contentOrNull
                 if (error == "true") return@use null
                 first["data"]?.jsonObject
+            }
+        }.getOrNull()
+    }
+
+    private fun callAjaxArray(sesskey: String, payload: String): JsonArray? {
+        val base = LmsConfig.baseUrl
+        val request = Request.Builder()
+            .url("${base}lib/ajax/service.php?sesskey=$sesskey")
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val raw = response.body?.string().orEmpty()
+                val arr = json.parseToJsonElement(raw).jsonArray
+                val first = arr.firstOrNull()?.jsonObject ?: return@use null
+                val error = first["error"]?.jsonPrimitive?.contentOrNull
+                if (error == "true") return@use null
+                first["data"]?.jsonArray
             }
         }.getOrNull()
     }
