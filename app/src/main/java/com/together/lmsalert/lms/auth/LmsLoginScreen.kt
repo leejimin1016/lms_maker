@@ -164,8 +164,9 @@ fun LmsLoginScreen(
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
-                                sessionManager.saveCurrentSession()
-                                if (url != null && url.startsWith(LmsConfig.baseUrl) && !url.contains("/login")) {
+                                val signedIn = url != null && url.startsWith(LmsConfig.baseUrl) && !url.contains("/login")
+                                sessionManager.saveCurrentSession(newLogin = signedIn)
+                                if (signedIn) {
                                     onLoginSuccess()
                                 }
                             }

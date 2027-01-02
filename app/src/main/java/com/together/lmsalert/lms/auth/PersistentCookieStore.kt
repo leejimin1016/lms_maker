@@ -9,12 +9,21 @@ import android.webkit.CookieManager
 class PersistentCookieStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    // Offline snapshots are bound to a login without storing cookies in Room.
+    @Synchronized
+    fun sessionId(): String = prefs.getString("session_id", null)
+        ?: java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString("session_id", it).apply()
+        }
+
     /**
      * 현재 WebView의 쿠키를 지정한 [url] 키로 저장한다.
      */
-    fun saveFromWebView(url: String) {
+    fun saveFromWebView(url: String, newLogin: Boolean) {
         val cookie = CookieManager.getInstance().getCookie(url) ?: return
-        prefs.edit().putString(keyFor(url), cookie).apply()
+        val edit = prefs.edit().putString(keyFor(url), cookie)
+        if (newLogin) edit.putString("session_id", java.util.UUID.randomUUID().toString())
+        edit.apply()
     }
 
     /**

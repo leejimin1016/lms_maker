@@ -1,6 +1,8 @@
 package com.together.lmsalert
 
 import android.content.Context
+import androidx.room.Room
+import com.together.lmsalert.sync.LmsDatabase
 import com.together.lmsalert.calendar.PersonalEvent
 import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.api.LmsAdapterFactory
@@ -27,9 +29,15 @@ class AppContainer(context: Context) : MainActions {
     private val apiClient: LmsApiAdapter
         get() = LmsAdapterFactory.create(cookieJar)
     val deadlineScheduler = DeadlineScheduler(context)
+    private val database = Room.databaseBuilder(
+        context.applicationContext, LmsDatabase::class.java,
+        context.noBackupFilesDir.resolve("lms-cache.db").absolutePath,
+    ).build()
     val repository = LmsRepository(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         school = { LmsConfig.baseUrl },
+        snapshots = database.snapshots(),
+        sessionId = cookieStore::sessionId,
         fetch = { apiClient.fetchAll() },
         updateDeadlines = deadlineScheduler::applySnapshot,
         clearDeadlines = deadlineScheduler::clear,

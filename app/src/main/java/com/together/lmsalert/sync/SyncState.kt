@@ -30,7 +30,7 @@ data class SyncState(
     fun accept(fresh: LmsFetchResult, at: Instant): SyncState {
         val partial = fresh.failedCourseIds.isNotEmpty() || fresh.calendarFailed || fresh.announcementsFailed
         if (!partial) return SyncState(SyncPhase.SUCCESS, fresh, at)
-        val old = data?.takeIf { it.accountId == fresh.accountId }
+        val old = data?.takeIf { it.provider == fresh.provider && it.accountId == fresh.accountId }
         val merged = fresh.copy(
             assignments = if (fresh.calendarFailed) old?.assignments.orEmpty()
                 else fresh.assignments + old?.assignments.orEmpty().filter { it.courseId in fresh.failedCourseIds },

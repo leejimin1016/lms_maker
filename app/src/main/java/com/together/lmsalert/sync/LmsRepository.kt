@@ -19,12 +19,14 @@ class LmsRepository(
     private val fetch: suspend () -> LmsFetchResult,
     private val updateDeadlines: suspend (String, LmsFetchResult) -> Unit,
     private val clearDeadlines: suspend () -> Unit,
+    private val snapshots: SnapshotDao? = null,
+    private val sessionId: () -> String = { "" },
 ) {
     private val lock = Mutex()
     private val current = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = current
     private var active: Deferred<SyncPhase>? = null
-    private var activeSchool: String? = null
+    private var activeKey: Pair<String, String>? = null
     private var generation = 0L
 
     suspend fun reset() = lock.withLock { clearSession() }
@@ -33,22 +35,29 @@ class LmsRepository(
         generation++
         active?.cancel()
         active = null
-        activeSchool = null
+        activeKey = null
         current.value = SyncState()
-        withContext(NonCancellable) { clearDeadlines() }
+        withContext(NonCancellable) {
+            try {
+                snapshots?.clear()
+            } finally {
+                clearDeadlines()
+            }
+        }
     }
 
     suspend fun refresh(): SyncPhase {
         val request = lock.withLock {
             val base = school()
-            if (activeSchool != null && activeSchool != base) clearSession()
+            val key = base to sessionId()
+            if (activeKey != null && activeKey != key) clearSession()
             active?.takeUnless { it.isCompleted } ?: run {
                 val epoch = generation
                 val previous = current.value
-                activeSchool = base
+                activeKey = key
                 current.value = previous.copy(phase = SyncPhase.RUNNING)
                 scope.async(start = CoroutineStart.LAZY) {
-                    load(base, epoch, previous)
+                    load(base, key.second, epoch, previous)
                 }.also {
                     active = it
                     it.start()
@@ -64,9 +73,31 @@ class LmsRepository(
         }
     }
 
-    private suspend fun load(base: String, epoch: Long, previous: SyncState): SyncPhase {
+    private suspend fun load(base: String, session: String, epoch: Long, initial: SyncState): SyncPhase {
+        fun matches() = school() == base && sessionId() == session
+        var previous = initial
         val result = try {
-            check(school() == base)
+            if (initial.data == null && snapshots != null) {
+                val cached = try {
+                    snapshots.read(base, session)?.restore()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null // An unreadable cache should not block a fresh fetch.
+                }
+                lock.withLock {
+                    if (generation != epoch) return SyncPhase.IDLE
+                    if (!matches()) {
+                        current.value = SyncState()
+                        return SyncPhase.IDLE
+                    }
+                    if (cached != null) {
+                        previous = cached
+                        current.value = cached.copy(phase = SyncPhase.RUNNING)
+                    }
+                }
+            }
+            check(matches())
             Result.success(fetch())
         } catch (e: CancellationException) {
             withContext(NonCancellable) {
@@ -80,16 +111,31 @@ class LmsRepository(
         }
         return lock.withLock {
             if (epoch != generation) return@withLock SyncPhase.IDLE
-            if (school() != base) {
+            if (!matches()) {
                 current.value = SyncState()
                 return@withLock SyncPhase.IDLE
             }
             val next = try {
                 val fresh = result.getOrThrow()
+                if (previous.data?.let { it.accountId != fresh.accountId || it.provider != fresh.provider } == true) {
+                    previous = SyncState()
+                    current.value = SyncState(SyncPhase.RUNNING)
+                    snapshots?.clear()
+                    clearDeadlines()
+                }
                 val merged = previous.accept(fresh, Instant.now())
+                previous = merged
+                val saved = try {
+                    snapshots?.save(LmsSnapshot.from(base, session, merged))
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false // Still publish fresh data and schedule reminders, then let the worker retry.
+                }
                 // The scheduler has its own persisted fallback. Cached UI rows are not fresh evidence.
                 updateDeadlines(base, fresh)
-                merged
+                if (saved) merged else merged.copy(phase = SyncPhase.FAILED)
             } catch (e: CancellationException) {
                 current.value = previous
                 throw e
@@ -98,7 +144,7 @@ class LmsRepository(
             } catch (_: Exception) {
                 previous.copy(phase = SyncPhase.FAILED)
             }
-            if (school() != base) {
+            if (!matches()) {
                 clearDeadlines()
                 current.value = SyncState()
             } else {

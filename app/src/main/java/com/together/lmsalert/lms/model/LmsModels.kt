@@ -93,6 +93,7 @@ data class NoticeFile(
 /**
  * LMS 동기화 1회 조회 결과.
  */
+@Serializable
 data class LmsFetchResult(
     val userName: String?,
     val courses: List<LmsCourse>,
@@ -110,6 +111,7 @@ data class LmsFetchResult(
     val announcementsFailed: Boolean = false,
 )
 
+@Serializable
 data class HomeLecture(
     val courseName: String,
     val week: String,

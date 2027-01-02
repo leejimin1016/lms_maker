@@ -34,10 +34,10 @@ class LmsSessionManager(
     /**
      * WebView 로그인 완료 후 쿠키를 영속 저장한다.
      */
-    fun saveCurrentSession() {
+    fun saveCurrentSession(newLogin: Boolean = false) {
         val baseUrl = LmsConfig.baseUrl
         if (baseUrl.isNotBlank()) {
-            cookieStore.saveFromWebView(baseUrl)
+            cookieStore.saveFromWebView(baseUrl, newLogin)
         }
     }
 
