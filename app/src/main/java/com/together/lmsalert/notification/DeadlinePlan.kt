@@ -27,6 +27,12 @@ internal fun mergeDeadlines(
 internal fun assignmentKey(scope: String, task: LmsAssignment): String =
     "$scope/${task.courseId}/${task.id}"
 
+internal fun LmsFetchResult.withCompletions(scope: String, completed: Set<String>): LmsFetchResult =
+    copy(assignments = assignments.map { task ->
+        val done = assignmentKey(scope, task) in completed
+        if (done == task.appCompleted) task else task.copy(appCompleted = done)
+    })
+
 internal fun resolveAssignment(scope: String, tasks: List<LmsAssignment>, key: String): String? =
     tasks.firstOrNull { assignmentKey(scope, it) == key }?.htmlUrl
 
@@ -47,9 +53,12 @@ internal fun plansFor(
     scope: String,
     tasks: List<LmsAssignment>,
     labels: Set<String>,
+    completed: Set<String> = emptySet(),
 ): List<DeadlinePlan> {
     val timings = labels.mapNotNull { ReminderTiming.fromLabel(it) }
     return tasks.flatMap { task ->
+        if (assignmentKey(scope, task) in completed || task.submissionState == SubmissionState.SUBMITTED)
+            return@flatMap emptyList()
         val due = task.dueAt ?: return@flatMap emptyList()
         timings.map { timing ->
             DeadlinePlan(

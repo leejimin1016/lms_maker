@@ -42,7 +42,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 
 private enum class Panel(val title: String) {
-    TASKS("과제 전체"), CLASSES("미시청 온라인 강의"), NEWS("과목 공지"), ALERTS("알림")
+    COMPLETED("앱에서 완료한 과제"), TASKS("과제 전체"), CLASSES("미시청 온라인 강의"), NEWS("과목 공지"), ALERTS("알림")
 }
 
 private val urgent = Color(0xFFC23F23)
@@ -66,6 +66,7 @@ internal fun rememberDeadlineClock(tasks: List<LmsAssignment>): ZonedDateTime {
 internal fun HomeScreen(
     loggedIn: Boolean,
     syncState: SyncState,
+    onToggleCompletion: (LmsAssignment) -> Unit,
     onRefresh: () -> Unit,
     onOpenLogin: () -> Unit,
 ) {
@@ -215,16 +216,16 @@ internal fun HomeScreen(
             if (!loggedIn || (tasks != FeatureStatus.UNSUPPORTED && !listOnly)) {
                 Block("🔥 오늘 마감") {
                     if (feed.tasks.today.isEmpty()) Hint(taskEmpty ?: "오늘 마감할 과제가 없어요.")
-                    feed.tasks.today.forEach { task -> TaskRow(task, now, openAssignment, true) }
+                    feed.tasks.today.forEach { task -> TaskRow(task, now, openAssignment, onToggleCompletion, true) }
                 }
                 if (feed.tasks.available.isNotEmpty()) {
                     Block("기한 후 제출 가능", { panel = Panel.TASKS }) {
-                        feed.tasks.available.take(3).forEach { TaskRow(it, now, openAssignment) }
+                        feed.tasks.available.take(3).forEach { TaskRow(it, now, openAssignment, onToggleCompletion) }
                     }
                 }
                 Block("📚 다가오는 과제", { panel = Panel.TASKS }) {
                     if (feed.tasks.upcoming.isEmpty()) Hint(taskEmpty ?: "예정된 과제가 없어요.")
-                    feed.tasks.preview.forEach { TaskRow(it, now, openAssignment) }
+                    feed.tasks.preview.forEach { TaskRow(it, now, openAssignment, onToggleCompletion) }
                     feed.tasks.secondary.forEach { (label, rows) ->
                         if (rows.isNotEmpty()) TextButton({ panel = Panel.TASKS }) {
                             Text("$label ${rows.size}개 보기")
@@ -237,8 +238,11 @@ internal fun HomeScreen(
                 Block(section, { panel = Panel.TASKS }) {
                     if (feed.unverified.size == 0) Hint(taskEmpty ?: "조회된 과제가 없어요.")
                     else Hint("제출 여부는 학교 LMS에서 확인해 주세요.")
-                    feed.unverified.ordered.take(3).forEach { TaskRow(it, now, openAssignment) }
+                    feed.unverified.ordered.take(3).forEach { TaskRow(it, now, openAssignment, onToggleCompletion) }
                 }
+            }
+            if (feed.completed.isNotEmpty()) {
+                TextButton({ panel = Panel.COMPLETED }) { Text("앱에서 완료한 과제 ${feed.completed.size}개 · 보기 및 되돌리기") }
             }
             Block("🎬 미시청 온라인 강의", { panel = Panel.CLASSES }) {
                 if (feed.lectures.isNullOrEmpty()) Hint(lectureEmpty)
@@ -261,19 +265,27 @@ internal fun HomeScreen(
                     Panel.TASKS -> submissions == FeatureStatus.UNSUPPORTED
                     Panel.NEWS -> news == FeatureStatus.UNSUPPORTED
                     Panel.CLASSES -> lectures == FeatureStatus.UNSUPPORTED
-                    Panel.ALERTS -> false
+                    Panel.COMPLETED, Panel.ALERTS -> false
                 }
                 if (loggedIn && webOnly) item {
                     TextButton(onClick = { open(LmsConfig.baseUrl) }) { Text("학교 LMS에서 확인 ↗", color = PrimaryBlue) }
                 }
                 when (selected) {
+                    Panel.COMPLETED -> {
+                        item { Hint("앱에서만 완료로 표시해요. LMS 제출 상태는 바뀌지 않아요.") }
+                        if (feed.completed.isEmpty()) item { Hint("앱에서 완료한 과제가 없어요.") }
+                        items(feed.completed) { TaskRow(it, now, openAssignment, onToggleCompletion) }
+                    }
                     Panel.TASKS -> {
+                        if (feed.completed.isNotEmpty()) item {
+                            TextButton({ panel = Panel.COMPLETED }) { Text("앱에서 완료한 과제 ${feed.completed.size}개 보기") }
+                        }
                         item { Hint(taskEmpty ?: "미제출 과제 ${feed.tasks.size}개") }
-                        taskGroups(feed.tasks, now, openAssignment)
+                        taskGroups(feed.tasks, now, openAssignment, onToggleCompletion)
                         if (feed.unverified.size > 0) {
                             item { HorizontalDivider() }
                             item { Hint("제출 확인 필요 ${feed.unverified.size}개") }
-                            taskGroups(feed.unverified, now, openAssignment)
+                            taskGroups(feed.unverified, now, openAssignment, onToggleCompletion)
                         }
                     }
                     Panel.CLASSES -> {
@@ -288,7 +300,7 @@ internal fun HomeScreen(
                         if (feed.tasks.today.isEmpty() && unread.isEmpty()) item {
                             Hint(if (fetchResult == null) noData else "새 알림이 없어요.")
                         }
-                        items(feed.tasks.today) { TaskRow(it, now, openAssignment, true) }
+                        items(feed.tasks.today) { TaskRow(it, now, openAssignment, onToggleCompletion, true) }
                         items(unread) { NewsRow(it, true, showNews) }
                     }
                 }
@@ -348,17 +360,26 @@ private fun Block(title: String, more: (() -> Unit)? = null, content: @Composabl
     }
 }
 
-private fun LazyListScope.taskGroups(tasks: DeadlineGroups, now: ZonedDateTime, open: (String?) -> Unit) {
+private fun LazyListScope.taskGroups(tasks: DeadlineGroups, now: ZonedDateTime, open: (String?) -> Unit, toggle: (LmsAssignment) -> Unit) {
     tasks.groups.forEach { (label, rows) ->
         if (rows.isNotEmpty()) {
             item { Text("$label · ${rows.size}개", fontWeight = FontWeight.Bold) }
-            items(rows) { TaskRow(it, now, open) }
+            items(rows) { TaskRow(it, now, open, toggle) }
         }
     }
 }
 
 @Composable
-private fun TaskRow(task: LmsAssignment, now: ZonedDateTime, open: (String?) -> Unit, today: Boolean = false) {
+internal fun CompletionButton(task: LmsAssignment, toggle: (LmsAssignment) -> Unit) {
+    if (task.appCompleted || task.submissionState != SubmissionState.SUBMITTED) {
+        TextButton(onClick = { toggle(task) }) {
+            Text(if (task.appCompleted) "앱에서 완료 · 되돌리기" else "앱에서만 완료")
+        }
+    }
+}
+
+@Composable
+private fun TaskRow(task: LmsAssignment, now: ZonedDateTime, open: (String?) -> Unit, toggle: (LmsAssignment) -> Unit, today: Boolean = false) {
     val due = task.dueAt?.atZone(now.zone)
     val deadline = deadlineTime(task.dueAt, now)
     val color = if (today) urgent else PrimaryBlue
@@ -374,8 +395,10 @@ private fun TaskRow(task: LmsAssignment, now: ZonedDateTime, open: (String?) -> 
             SubmissionState.PENDING -> Hint("미제출")
             SubmissionState.MISSING -> Text("제출 누락", color = urgent, fontWeight = FontWeight.Bold)
             SubmissionState.UNKNOWN -> Hint("제출 여부 확인 필요")
-            SubmissionState.SUBMITTED -> Unit
+            SubmissionState.SUBMITTED -> Hint("LMS 제출 완료")
         }
+        CompletionButton(task, toggle)
+        if (task.appCompleted) return@Column
         val late = if (due != null && !due.isAfter(now)) task.lateStatus(now.toInstant()) else null
         if (late != null) {
             val boundary = when (late) {

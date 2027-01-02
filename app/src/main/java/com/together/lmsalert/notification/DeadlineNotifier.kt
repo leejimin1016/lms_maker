@@ -94,8 +94,9 @@ class DeadlineWorker(
         val content = inputData.getString(KEY_CONTENT) ?: return Result.success()
         val scheduler = (applicationContext as LmsAlertApp).container.deadlineScheduler
         val due = inputData.getLong(KEY_DUE, Long.MAX_VALUE)
-        if (!isStopped && scheduler.accepts(tags) && System.currentTimeMillis() < due) {
-            LmsNotifier.notifyDeadline(applicationContext, id, title, content, inputData.getString(KEY_ASSIGNMENT))
+        val assignment = inputData.getString(KEY_ASSIGNMENT)
+        if (!isStopped && scheduler.accepts(tags, assignment) && System.currentTimeMillis() < due) {
+            LmsNotifier.notifyDeadline(applicationContext, id, title, content, assignment)
         }
         return Result.success()
     }
@@ -112,15 +113,44 @@ class DeadlineWorker(
 class DeadlineScheduler(private val context: Context) {
     private val store = context.getSharedPreferences("deadline_schedule", Context.MODE_PRIVATE)
     private val preferences = AppPreferences(context)
+    private val completions = context.getSharedPreferences("assignment_completions", Context.MODE_PRIVATE)
     private val updates = Mutex()
     private val manager get() = WorkManager.getInstance(context)
 
     private fun session(): String = store.getString("session", null) ?: "initial"
 
+    private fun scopeFor(school: String, result: LmsFetchResult) =
+        deadlineScope(school, result.accountId?.toString() ?: session())
+
+    private fun completed(scope: String) = completions.getStringSet(scope, null).orEmpty()
+
+    fun decorate(result: LmsFetchResult): LmsFetchResult {
+        val scope = scopeFor(LmsConfig.baseUrl, result)
+        return result.withCompletions(scope, completed(scope))
+    }
+
+    suspend fun setCompleted(result: LmsFetchResult, task: LmsAssignment) {
+        val login = session()
+        val scope = scopeFor(LmsConfig.baseUrl, result)
+        withContext(Dispatchers.IO) {
+            updates.withLock {
+                check(login == session() && scope == scopeFor(LmsConfig.baseUrl, result))
+                val active = store.getString("scope", null)?.takeIf { it.isNotBlank() }
+                check(active == null || active == scope)
+                val key = assignmentKey(scope, task)
+                val keys = completed(scope)
+                val next = if (task.appCompleted) keys - key else keys + key
+                check(completions.edit().putStringSet(scope, next).commit())
+                // Keep the original server rows for undo, including changes from background sync.
+                update(scope, if (active == null) result else null)
+            }
+        }
+    }
+
     suspend fun applySnapshot(school: String, result: LmsFetchResult) = withContext(Dispatchers.IO) {
         updates.withLock {
             check(school == LmsConfig.baseUrl)
-            val scope = deadlineScope(school, result.accountId?.toString() ?: session())
+            val scope = scopeFor(school, result)
             update(scope, result)
         }
     }
@@ -149,7 +179,7 @@ class DeadlineScheduler(private val context: Context) {
         val tasks = mergeDeadlines(previous, result, now).map {
             it.copy(htmlUrl = assignmentLink(LmsConfig.baseUrl, it.htmlUrl))
         }
-        val plans = plansFor(scope, tasks, preferences.reminderTimes)
+        val plans = plansFor(scope, tasks, preferences.reminderTimes, completed(scope))
         // Publish the new allowlist before cancellation so a racing worker can reject stale work.
         check(store.edit().putString("scope", scope)
             .putString("tasks", Json.encodeToString(tasks))
@@ -184,8 +214,10 @@ class DeadlineScheduler(private val context: Context) {
         }.getOrNull()
     }
 
-    internal fun accepts(tags: Set<String>): Boolean {
+    internal fun accepts(tags: Set<String>, assignment: String?): Boolean {
         if (DEADLINE_TAG !in tags) return true
+        val scope = store.getString("scope", null)
+        if (scope != null && assignment != null && assignment in completed(scope)) return false
         val allowed = store.getStringSet("tokens", null) ?: return !store.contains("scope")
         return tags.any { it in allowed }
     }

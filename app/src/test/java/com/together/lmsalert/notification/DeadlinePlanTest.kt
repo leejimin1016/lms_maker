@@ -2,6 +2,9 @@ package com.together.lmsalert.notification
 
 import com.together.lmsalert.lms.model.*
 import java.time.Instant
+import com.together.lmsalert.ui.HomeFeed
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.UUID
 import org.junit.Assert.*
 import org.junit.Test
@@ -18,6 +21,38 @@ class DeadlinePlanTest {
     private fun result(vararg rows: LmsAssignment) = LmsFetchResult(
         null, emptyList(), rows.toList(), emptyList(), completeCourseIds = setOf(1L)
     )
+
+    @Test fun completionIsLocalAndScopedToSchoolAccountCourseAndAssignment() {
+        val unknown = task.copy(submissionState = SubmissionState.UNKNOWN)
+        val source = result(unknown, second)
+        val keys = setOf(assignmentKey(scope, unknown))
+        val marked = source.withCompletions(scope, keys)
+        val feed = HomeFeed(marked, now.atZone(java.time.ZoneOffset.UTC))
+        assertEquals(0, feed.unverified.size)
+        assertEquals(listOf(second), feed.tasks.ordered)
+        assertEquals(SubmissionState.UNKNOWN, feed.completed.single().submissionState)
+        assertEquals(Json.encodeToString(source), Json.encodeToString(marked))
+        assertEquals(source, marked.withCompletions(scope, emptySet()))
+        assertEquals(source, source.withCompletions(deadlineScope("other", "account"), keys))
+        assertEquals(source, source.withCompletions(deadlineScope("school", "other"), keys))
+    }
+
+    @Test fun undoRestoresOnlyFutureRemindersAndRespectsServerSubmission() {
+        val keys = setOf(assignmentKey(scope, task))
+        val marked = result(task).withCompletions(scope, keys)
+        assertEquals(0, HomeFeed(marked, now.atZone(java.time.ZoneOffset.UTC)).tasks.size)
+        val changes = reconcile(active, plansFor(scope, listOf(task), labels, keys), now)
+        assertEquals(active.keys, changes.cancel.toSet())
+        assertTrue(changes.enqueue.isEmpty())
+        val later = now.plusSeconds(4200)
+        val restored = reconcile(emptyMap(), plansFor(scope, listOf(task), labels), later)
+        assertEquals(now.plusSeconds(6600), restored.enqueue.single().trigger)
+        val submitted = task.copy(submissionState = SubmissionState.SUBMITTED)
+        val latest = mergeDeadlines(listOf(task), result(submitted), later)
+        assertTrue(plansFor(scope, latest, labels).isEmpty())
+        val undone = result(submitted).withCompletions(scope, emptySet())
+        assertEquals(0, HomeFeed(undone, later.atZone(java.time.ZoneOffset.UTC)).tasks.size)
+    }
 
     @Test fun submissionRemovalAndMissingDateCancelExistingWork() {
         for (snapshot in listOf(result(task.copy(submissionState = SubmissionState.SUBMITTED)),

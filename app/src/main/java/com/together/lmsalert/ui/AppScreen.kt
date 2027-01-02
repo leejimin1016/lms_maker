@@ -110,6 +110,7 @@ fun AppScreen(
     onReminderTimesChange: (Set<String>) -> Unit,
     personalEvents: List<PersonalEvent>,
     onAddPersonalEvent: (PersonalEvent) -> Unit,
+    onToggleCompletion: (LmsAssignment) -> Unit,
     onRefresh: () -> Unit,
     onOpenLogin: () -> Unit,
     onLogout: () -> Unit,
@@ -149,11 +150,13 @@ fun AppScreen(
                 AppTab.HOME -> HomeScreen(
                     loggedIn = loggedIn,
                     syncState = syncState,
+                    onToggleCompletion = onToggleCompletion,
                     onRefresh = onRefresh,
                     onOpenLogin = onOpenLogin,
                 )
                 AppTab.CALENDAR -> CalendarScreen(
                     personalEvents = personalEvents,
+                    onToggleCompletion = onToggleCompletion,
                     assignments = fetchResult?.assignments.orEmpty(),
                     onAddEvent = onAddPersonalEvent,
                 )
@@ -197,6 +200,7 @@ fun AppScreen(
 private fun CalendarScreen(
     personalEvents: List<PersonalEvent>,
     assignments: List<LmsAssignment>,
+    onToggleCompletion: (LmsAssignment) -> Unit,
     onAddEvent: (PersonalEvent) -> Unit,
 ) {
     var currentMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -359,6 +363,7 @@ private fun CalendarScreen(
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text(assignment.courseName, fontSize = 12.sp, color = PrimaryBlue)
                                 Text(assignment.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                                CompletionButton(assignment, onToggleCompletion)
                                 val deadline = deadlineTime(assignment.dueAt, now)
                                 deadline.caption?.let { caption ->
                                     val status = if (assignment.submissionState == SubmissionState.SUBMITTED) "제출 완료" else deadline.badge

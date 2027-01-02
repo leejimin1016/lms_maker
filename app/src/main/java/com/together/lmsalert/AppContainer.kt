@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Room
 import com.together.lmsalert.sync.LmsDatabase
 import com.together.lmsalert.calendar.PersonalEvent
+import com.together.lmsalert.lms.model.LmsAssignment
+import com.together.lmsalert.lms.model.LmsFetchResult
 import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.api.LmsAdapterFactory
 import com.together.lmsalert.lms.api.LmsApiAdapter
@@ -50,6 +52,11 @@ class AppContainer(context: Context) : MainActions {
     }) { apiClient }
     val syncScheduler = SyncScheduler(context)
     val personalEventStore = PersonalEventStore(context)
+
+    override fun decorate(result: LmsFetchResult) = deadlineScheduler.decorate(result)
+
+    override suspend fun setCompleted(result: LmsFetchResult, task: LmsAssignment) =
+        deadlineScheduler.setCompleted(result, task)
 
     override fun initialState() = MainUiState(
         preferences.syncInterval,

@@ -3,6 +3,8 @@ package com.together.lmsalert
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.together.lmsalert.calendar.PersonalEvent
+import com.together.lmsalert.lms.model.LmsAssignment
+import com.together.lmsalert.lms.model.LmsFetchResult
 import com.together.lmsalert.sync.LmsRepository
 import com.together.lmsalert.sync.SyncState
 import kotlinx.coroutines.CancellationException
@@ -27,6 +29,8 @@ data class MainUiState(
 
 interface MainActions {
     val connectivity: Flow<Boolean> get() = flowOf(true)
+    fun decorate(result: LmsFetchResult): LmsFetchResult = result
+    suspend fun setCompleted(result: LmsFetchResult, task: LmsAssignment) {}
     fun initialState(): MainUiState
     fun restoreSession(): Boolean
     suspend fun logout()
@@ -45,9 +49,25 @@ class MainViewModel(
 
     private var online: Boolean? = null
 
-    private fun display(sync: SyncState) =
-        if (online == false && sync.phase != SyncPhase.EXPIRED) sync.copy(phase = SyncPhase.OFFLINE)
-        else sync
+    private fun display(sync: SyncState): SyncState {
+        val phase = if (online == false && sync.phase != SyncPhase.EXPIRED) SyncPhase.OFFLINE else sync.phase
+        return sync.copy(phase = phase, data = sync.data?.let(actions::decorate))
+    }
+
+    fun toggleCompletion(task: LmsAssignment) {
+        val result = state.value.sync.data ?: return
+        if (!state.value.loggedIn || changingSession || task !in result.assignments) return
+        viewModelScope.launch {
+            try {
+                actions.setCompleted(result, task)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                current.update { it.copy(message = "완료 표시 또는 알림 변경 실패 · 다시 동기화해 주세요.") }
+            }
+            current.update { if (it.loggedIn) it.copy(sync = display(repository.state.value)) else it }
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -56,7 +76,7 @@ class MainViewModel(
             }
         }
         if (actions.restoreSession()) {
-            current.update { it.copy(loggedIn = true, sync = repository.state.value) }
+            current.update { it.copy(loggedIn = true, sync = display(repository.state.value)) }
         }
         viewModelScope.launch {
             actions.connectivity.distinctUntilChanged().collect { connected ->

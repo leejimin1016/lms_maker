@@ -66,6 +66,7 @@ data class LmsAssignment(
     @Serializable(with = InstantSerializer::class)
     val closesAt: Instant? = null,
     val gradeColumnId: String? = null,
+    @kotlinx.serialization.Transient val appCompleted: Boolean = false,
 )
 
 /**

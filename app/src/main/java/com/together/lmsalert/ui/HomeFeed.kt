@@ -42,7 +42,9 @@ internal class DeadlineGroups(tasks: List<LmsAssignment>, now: ZonedDateTime) {
 }
 
 internal class HomeFeed(result: LmsFetchResult?, now: ZonedDateTime) {
-    private val source = result?.assignments.orEmpty()
+    private val all = result?.assignments.orEmpty()
+    val completed = all.filter { it.appCompleted }
+    private val source = all.filterNot { it.appCompleted }
     val tasks = DeadlineGroups(source.filter {
         it.submissionState == SubmissionState.PENDING || it.submissionState == SubmissionState.MISSING
     }, now)
