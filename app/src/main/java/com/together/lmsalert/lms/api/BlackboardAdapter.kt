@@ -31,6 +31,7 @@ class BlackboardAdapter internal constructor(
         LmsConfig.baseUrl,
     )
 
+    private val schoolName = LmsConfig.currentSchool.name
     override val provider = LmsProvider.BLACKBOARD
     private val api = "${base}learn/api/public/"
     private fun endpoint(path: String) = "$api$path".toHttpUrl()
@@ -139,7 +140,7 @@ class BlackboardAdapter internal constructor(
                 LmsAnnouncement(
                     id = checkNotNull(item.text("id")).hashCode().toLong(),
                     courseId = 0L,
-                    courseName = LmsConfig.currentSchool.name,
+                    courseName = schoolName,
                     title = item.text("title") ?: "공지",
                     message = item.text("body").orEmpty(),
                     postedAt = item.text("created")?.let { runCatching { Instant.parse(it) }.getOrNull() },
@@ -160,7 +161,7 @@ class BlackboardAdapter internal constructor(
         return LmsFetchResult(
             provider = provider,
             accountId = user.id,
-            userName = user.name ?: LmsConfig.currentSchool.name,
+            userName = user.name ?: schoolName,
             courses = courses,
             assignments = assignments,
             completeCourseIds = courses.map { it.id }.toSet() - failed,

@@ -35,6 +35,7 @@ import java.time.Instant
 class CoursemosAdapter(
     cookieJar: CookieJar,
 ) : LmsApiAdapter {
+    private val school = LmsConfig.currentSchool
     override val provider = LmsProvider.COURSEMOS
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -46,7 +47,7 @@ class CoursemosAdapter(
         .build()
 
     override suspend fun isSessionValid(): Boolean = withContext(Dispatchers.IO) {
-        val base = LmsConfig.baseUrl
+        val base = school.baseUrl
         if (base.isBlank()) return@withContext false
         val request = Request.Builder()
             .url("${base}my/")
@@ -60,7 +61,7 @@ class CoursemosAdapter(
     }
 
     override suspend fun fetchCurrentUser(): CanvasUserDto =
-        CanvasUserDto(id = 0L, name = LmsConfig.currentSchool.name)
+        CanvasUserDto(id = 0L, name = school.name)
 
     override suspend fun fetchActiveCourses(): List<LmsCourse> = withContext(Dispatchers.IO) {
         val sesskey = fetchSesskey() ?: error("LMS 응답을 확인할 수 없습니다.")
@@ -117,7 +118,7 @@ class CoursemosAdapter(
                                 NoticeFile(file["filename"]?.jsonPrimitive?.contentOrNull ?: "첨부파일", url)
                             },
                             postedAt = created?.let { Instant.ofEpochSecond(it) },
-                            htmlUrl = "${LmsConfig.baseUrl}mod/forum/discuss.php?d=$id",
+                            htmlUrl = "${school.baseUrl}mod/forum/discuss.php?d=$id",
                         ),
                     )
                 }
@@ -131,7 +132,7 @@ class CoursemosAdapter(
         val announcements = optionalSection { fetchAnnouncements(courses) }
         LmsFetchResult(
             provider = provider,
-            userName = LmsConfig.currentSchool.name,
+            userName = school.name,
             courses = courses,
             assignments = calendar.orEmpty(),
             calendarFailed = calendar == null,
@@ -158,7 +159,7 @@ class CoursemosAdapter(
             val courseId = courseObj?.get("id")?.jsonPrimitive?.longOrNull ?: 0L
             val courseName = courseObj?.get("fullname")?.jsonPrimitive?.contentOrNull
                 ?: courseNameMap[courseId]
-                ?: LmsConfig.currentSchool.name
+                ?: school.name
             val dueEpoch = obj["timesort"]?.jsonPrimitive?.longOrNull
             val url = obj["url"]?.jsonPrimitive?.contentOrNull
             LmsAssignment(
@@ -177,7 +178,7 @@ class CoursemosAdapter(
      * `/my/` HTML 페이지에서 Moodle AJAX 호출에 필요한 `sesskey` 값을 추출한다.
      */
     private fun fetchSesskey(): String? {
-        val base = LmsConfig.baseUrl
+        val base = school.baseUrl
         if (base.isBlank()) return null
         val request = Request.Builder().url("${base}my/").get().build()
         return optionalSection {
@@ -191,7 +192,7 @@ class CoursemosAdapter(
     }
 
     private fun callAjax(sesskey: String, payload: String): JsonObject? {
-        val base = LmsConfig.baseUrl
+        val base = school.baseUrl
         val request = Request.Builder()
             .url("${base}lib/ajax/service.php?sesskey=$sesskey")
             .post(payload.toRequestBody(jsonMediaType))
@@ -211,7 +212,7 @@ class CoursemosAdapter(
     }
 
     private fun callAjaxArray(sesskey: String, payload: String): JsonArray? {
-        val base = LmsConfig.baseUrl
+        val base = school.baseUrl
         val request = Request.Builder()
             .url("${base}lib/ajax/service.php?sesskey=$sesskey")
             .post(payload.toRequestBody(jsonMediaType))

@@ -107,10 +107,10 @@ fun LmsLoginScreen(
                     // 2단계: 확인된 학교로 세션 초기화 후 WebView 로그인 열기
                     scope.launch {
                         val changed = found.baseUrl != LmsConfig.baseUrl
-                        val updated = preferences.saveSchoolProfile(found.name, found.baseUrl)
                         if (changed) {
                             sessionManager.logout()
                         }
+                        val updated = preferences.saveSchoolProfile(found.name, found.baseUrl)
                         isError = false
                         statusMessage = "${updated.name} 로그인 화면"
                         activeLoginUrl = updated.loginUrl

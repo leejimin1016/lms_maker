@@ -11,6 +11,10 @@ import com.together.lmsalert.lms.auth.WebViewCookieJar
 import com.together.lmsalert.notification.DeadlineScheduler
 import com.together.lmsalert.notification.NotificationChannels
 import com.together.lmsalert.sync.SyncScheduler
+import com.together.lmsalert.sync.LmsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * 원본 `LMSAlert.apk` 구조에 맞춘 앱 전역 의존성 컨테이너.
@@ -19,19 +23,20 @@ class AppContainer(context: Context) {
     val preferences = AppPreferences(context)
     val cookieStore = PersistentCookieStore(context)
     val cookieJar = WebViewCookieJar(cookieStore)
-    val apiClient: LmsApiAdapter
+    private val apiClient: LmsApiAdapter
         get() = LmsAdapterFactory.create(cookieJar)
     val deadlineScheduler = DeadlineScheduler(context)
-    val sync = com.together.lmsalert.sync.SyncCoordinator()
-
-    suspend fun refresh() = sync.refresh {
-        deadlineScheduler.sync { apiClient.fetchAll() }
-    }
+    val repository = LmsRepository(
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        school = { LmsConfig.baseUrl },
+        fetch = { apiClient.fetchAll() },
+        updateDeadlines = deadlineScheduler::applySnapshot,
+        clearDeadlines = deadlineScheduler::clear,
+    )
 
     val sessionManager = LmsSessionManager(cookieStore, {
-        sync.reset()
+        repository.reset()
         preferences.clearSessionCourses()
-        deadlineScheduler.clear()
     }) { apiClient }
     val syncScheduler = SyncScheduler(context)
     val personalEventStore = PersonalEventStore(context)

@@ -37,12 +37,12 @@ class MainActivity : ComponentActivity() {
                     val scope = rememberCoroutineScope()
                     var loggedIn by remember { mutableStateOf(false) }
                     var showLogin by remember { mutableStateOf(false) }
-                    val syncState by container.sync.state.collectAsStateWithLifecycle()
+                    val syncState by container.repository.state.collectAsStateWithLifecycle()
                     var syncInterval by remember { mutableStateOf(container.preferences.syncInterval) }
                     var reminderTimes by remember { mutableStateOf(container.preferences.reminderTimes) }
                     var personalEvents by remember { mutableStateOf(container.personalEventStore.loadAll()) }
 
-                    val syncNow: () -> Unit = { scope.launch { container.refresh() } }
+                    val syncNow: () -> Unit = { scope.launch { container.repository.refresh() } }
 
                     val permissionLauncher = rememberLauncherForActivityResult(
                         contract = ActivityResultContracts.RequestPermission(),
@@ -69,10 +69,14 @@ class MainActivity : ComponentActivity() {
                             preferences = container.preferences,
                             sessionManager = container.sessionManager,
                             onLoginSuccess = {
-                                container.sync.reset()
-                                loggedIn = true
-                                showLogin = false
-                                syncNow()
+                                if (showLogin) {
+                                    showLogin = false
+                                    scope.launch {
+                                        container.repository.reset()
+                                        loggedIn = true
+                                        container.repository.refresh()
+                                    }
+                                }
                             },
                         )
                     } else {

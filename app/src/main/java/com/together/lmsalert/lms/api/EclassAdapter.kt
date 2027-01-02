@@ -27,6 +27,7 @@ import java.time.ZoneId
 class EclassAdapter(
     cookieJar: CookieJar,
 ) : LmsApiAdapter {
+    private val school = LmsConfig.currentSchool
     override val provider = LmsProvider.ECLASS
 
     private val client = OkHttpClient.Builder()
@@ -36,7 +37,7 @@ class EclassAdapter(
 
     override suspend fun isSessionValid(): Boolean = withContext(Dispatchers.IO) {
         val html = try {
-            fetchHtml(LmsConfig.baseUrl) ?: return@withContext false
+            fetchHtml(school.baseUrl) ?: return@withContext false
         } catch (_: LmsAuthException) {
             return@withContext false
         }
@@ -44,10 +45,10 @@ class EclassAdapter(
     }
 
     override suspend fun fetchCurrentUser(): CanvasUserDto =
-        CanvasUserDto(id = 0L, name = LmsConfig.currentSchool.name)
+        CanvasUserDto(id = 0L, name = school.name)
 
     override suspend fun fetchActiveCourses(): List<LmsCourse> = withContext(Dispatchers.IO) {
-        val html = fetchHtml(LmsConfig.baseUrl) ?: return@withContext emptyList()
+        val html = fetchHtml(school.baseUrl) ?: return@withContext emptyList()
         COURSE_LINK_REGEX.findAll(html)
             .mapNotNull { m ->
                 val title = cleanText(m.groupValues[2])
@@ -63,12 +64,12 @@ class EclassAdapter(
 
     override suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> =
         withContext(Dispatchers.IO) {
-            val html = fetchHtml(LmsConfig.baseUrl) ?: return@withContext emptyList()
+            val html = fetchHtml(school.baseUrl) ?: return@withContext emptyList()
             parseAnnouncements(html)
         }
 
     override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
-        val html = fetchHtml(LmsConfig.baseUrl)
+        val html = fetchHtml(school.baseUrl)
         check(!html.isNullOrBlank()) { "학교 LMS 응답 없음" }
         if (html.contains("login.do", ignoreCase = true)) {
             throw LmsAuthException("과제 페이지를 확인할 수 없습니다.")
@@ -78,7 +79,7 @@ class EclassAdapter(
         val announcements = parseAnnouncements(html)
         LmsFetchResult(
             provider = provider,
-            userName = LmsConfig.currentSchool.name,
+            userName = school.name,
             courses = courses,
             assignments = assignments,
             completeCalendar = courses.isNotEmpty() && assignments.size < 30,
@@ -110,7 +111,7 @@ class EclassAdapter(
                 LmsAssignment(
                     id = "$href:$text".hashCode().toLong(),
                     courseId = 0L,
-                    courseName = LmsConfig.currentSchool.name,
+                    courseName = school.name,
                     title = text,
                     dueAt = dueInstant,
                     submissionState = SubmissionState.UNKNOWN,
@@ -135,7 +136,7 @@ class EclassAdapter(
                 LmsAnnouncement(
                     id = "$href:$text".hashCode().toLong(),
                     courseId = 0L,
-                    courseName = LmsConfig.currentSchool.name,
+                    courseName = school.name,
                     title = text,
                     message = "",
                     postedAt = parseDateNear(m.value, zone),
@@ -178,7 +179,7 @@ class EclassAdapter(
 
     private fun absoluteUrl(href: String): String =
         if (href.startsWith("http://") || href.startsWith("https://")) href
-        else "${LmsConfig.baseUrl}${href.trimStart('/')}"
+        else "${school.baseUrl}${href.trimStart('/')}"
 
     private fun cleanText(raw: String): String =
         raw.replace(TAG_REGEX, " ")

@@ -1,10 +1,6 @@
 package com.together.lmsalert.sync
 
-import com.together.lmsalert.lms.api.LmsAuthException
 import com.together.lmsalert.lms.model.LmsFetchResult
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import java.time.Instant
 
 enum class SyncPhase { IDLE, RUNNING, SUCCESS, PARTIAL, FAILED, EXPIRED }
@@ -41,40 +37,5 @@ data class SyncState(
             announcements = if (fresh.announcementsFailed) old?.announcements.orEmpty() else fresh.announcements,
         )
         return SyncState(SyncPhase.PARTIAL, merged, if (old != null) lastSuccess else null)
-    }
-}
-
-// Share the in-process snapshot between the UI and WorkManager. Never publish a prior session's result.
-class SyncCoordinator {
-    private val current = MutableStateFlow(SyncState())
-    val state: StateFlow<SyncState> = current
-    private var generation = 0L
-
-    @Synchronized fun reset() {
-        generation++
-        current.value = SyncState()
-    }
-
-    suspend fun refresh(fetch: suspend () -> LmsFetchResult): SyncPhase {
-        val (epoch, previous) = synchronized(this) {
-            val before = current.value
-            if (before.phase == SyncPhase.RUNNING) return SyncPhase.RUNNING
-            current.value = before.copy(phase = SyncPhase.RUNNING)
-            generation to before
-        }
-        val next = try {
-            previous.accept(fetch(), Instant.now())
-        } catch (cancelled: CancellationException) {
-            synchronized(this) { if (generation == epoch) current.value = previous }
-            throw cancelled
-        } catch (_: LmsAuthException) {
-            previous.copy(phase = SyncPhase.EXPIRED)
-        } catch (_: Exception) {
-            previous.copy(phase = SyncPhase.FAILED)
-        }
-        return synchronized(this) {
-            if (generation == epoch) current.value = next
-            current.value.phase
-        }
     }
 }

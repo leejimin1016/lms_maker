@@ -1,9 +1,6 @@
 package com.together.lmsalert.sync
 
-import com.together.lmsalert.lms.api.LmsAuthException
-import com.together.lmsalert.lms.api.optionalSection
 import com.together.lmsalert.lms.model.*
-import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
@@ -44,39 +41,5 @@ class SyncStateTest {
         val next = previous.accept(other, after)
         assertTrue(next.data!!.assignments.isEmpty())
         assertNull(next.lastSuccess)
-    }
-
-    @Test fun networkFailureAndAuthExpirationAreDifferent() = runBlocking {
-        val sync = SyncCoordinator()
-        sync.refresh { data }
-        val last = sync.state.value.lastSuccess
-        assertEquals(SyncPhase.FAILED, sync.refresh { throw java.io.IOException() })
-        assertEquals(SyncPhase.EXPIRED, sync.refresh {
-            optionalSection<Unit> { throw LmsAuthException("expired") }
-            data
-        })
-        assertEquals(last, sync.state.value.lastSuccess)
-        assertEquals(data, sync.state.value.data)
-        assertEquals(SyncPhase.SUCCESS, sync.refresh { data })
-    }
-
-    @Test fun preventDuplicateRequestsAndIgnoreLateResultsOnLogout() = runBlocking {
-        val sync = SyncCoordinator()
-        val pending = CompletableDeferred<LmsFetchResult>()
-        val job = launch(start = CoroutineStart.UNDISPATCHED) { sync.refresh { pending.await() } }
-        assertEquals(SyncPhase.RUNNING, sync.refresh { error("duplicate") })
-        sync.reset()
-        pending.complete(data)
-        job.join()
-        assertEquals(SyncState(), sync.state.value)
-    }
-
-    @Test fun cancellationRestoresPreviousState() = runBlocking {
-        val sync = SyncCoordinator()
-        sync.refresh { data }
-        val last = sync.state.value
-        val job = launch(start = CoroutineStart.UNDISPATCHED) { sync.refresh { awaitCancellation() } }
-        job.cancelAndJoin()
-        assertEquals(last, sync.state.value)
     }
 }

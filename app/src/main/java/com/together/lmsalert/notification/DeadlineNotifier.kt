@@ -113,23 +113,15 @@ class DeadlineScheduler(private val context: Context) {
     private val store = context.getSharedPreferences("deadline_schedule", Context.MODE_PRIVATE)
     private val preferences = AppPreferences(context)
     private val updates = Mutex()
-    private val fetches = Mutex()
     private val manager get() = WorkManager.getInstance(context)
 
     private fun session(): String = store.getString("session", null) ?: "initial"
 
-    suspend fun sync(fetch: suspend () -> LmsFetchResult): LmsFetchResult = withContext(Dispatchers.IO) {
-        val school = LmsConfig.baseUrl
-        val epoch = session()
-        fetches.withLock {
-            check(epoch == session() && school == LmsConfig.baseUrl)
-            val result = fetch()
-            updates.withLock {
-                check(epoch == session() && school == LmsConfig.baseUrl)
-                val scope = deadlineScope(school, result.accountId?.toString() ?: epoch)
-                update(scope, result)
-            }
-            result
+    suspend fun applySnapshot(school: String, result: LmsFetchResult) = withContext(Dispatchers.IO) {
+        updates.withLock {
+            check(school == LmsConfig.baseUrl)
+            val scope = deadlineScope(school, result.accountId?.toString() ?: session())
+            update(scope, result)
         }
     }
 
