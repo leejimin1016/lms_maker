@@ -9,7 +9,7 @@ enum class LmsProvider(val label: String, vararg supported: LmsFeature) {
     CANVAS("Canvas", LmsFeature.ASSIGNMENTS, LmsFeature.SUBMISSIONS, LmsFeature.NEWS),
     COURSEMOS("Coursemos", LmsFeature.ASSIGNMENTS, LmsFeature.NEWS),
     ECLASS("eClass", LmsFeature.ASSIGNMENTS, LmsFeature.NEWS),
-    BLACKBOARD("Blackboard", LmsFeature.NEWS),
+    BLACKBOARD("Blackboard", LmsFeature.ASSIGNMENTS, LmsFeature.NEWS),
     WEB("LMS 웹");
 
     val features = supported.toSet()

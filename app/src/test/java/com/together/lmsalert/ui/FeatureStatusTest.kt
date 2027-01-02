@@ -34,14 +34,14 @@ class FeatureStatusTest {
 
     @Test fun emptyAndUnsupportedDiffer() {
         assertEquals("0개", success.featureStatus(LmsProvider.CANVAS, LmsFeature.SUBMISSIONS).count(0))
-        assertEquals("미지원", success.featureStatus(LmsProvider.BLACKBOARD, LmsFeature.ASSIGNMENTS).count(0))
+        assertEquals("0개", success.featureStatus(LmsProvider.BLACKBOARD, LmsFeature.ASSIGNMENTS).count(0))
         assertEquals("0개", success.featureStatus(LmsProvider.BLACKBOARD, LmsFeature.NEWS).count(0))
         assertEquals("미지원", success.featureStatus(LmsProvider.WEB, LmsFeature.NEWS).count(0))
         assertEquals("미지원", success.featureStatus(LmsProvider.CANVAS, LmsFeature.PROGRESS).count(0))
     }
 
     @Test fun assignmentsDoNotImplySubmissionSupport() {
-        for (provider in listOf(LmsProvider.COURSEMOS, LmsProvider.ECLASS)) {
+        for (provider in listOf(LmsProvider.COURSEMOS, LmsProvider.ECLASS, LmsProvider.BLACKBOARD)) {
             assertEquals(FeatureStatus.AVAILABLE, success.featureStatus(provider, LmsFeature.ASSIGNMENTS))
             assertEquals(FeatureStatus.UNSUPPORTED, success.featureStatus(provider, LmsFeature.SUBMISSIONS))
         }
@@ -54,7 +54,7 @@ class FeatureStatusTest {
         assertEquals("0개", partial.featureStatus(LmsProvider.CANVAS, LmsFeature.NEWS).count(0))
         val failed = SyncState(SyncPhase.FAILED, empty)
         assertEquals("조회 실패", failed.featureStatus(LmsProvider.CANVAS, LmsFeature.NEWS).count(0))
-        assertEquals("미지원", failed.featureStatus(LmsProvider.BLACKBOARD, LmsFeature.ASSIGNMENTS).count(0))
+        assertEquals("조회 실패", failed.featureStatus(LmsProvider.BLACKBOARD, LmsFeature.ASSIGNMENTS).count(0))
         assertEquals("로그인 필요", SyncState(SyncPhase.EXPIRED).featureStatus(LmsProvider.CANVAS, LmsFeature.NEWS).count(0))
     }
 }

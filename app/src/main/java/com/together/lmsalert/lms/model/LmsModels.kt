@@ -44,6 +44,7 @@ data class LmsCourse(
     val id: Long,
     val name: String,
     val code: String? = null,
+    val remoteId: String? = null,
 )
 
 /**
@@ -64,6 +65,7 @@ data class LmsAssignment(
     val opensAt: Instant? = null,
     @Serializable(with = InstantSerializer::class)
     val closesAt: Instant? = null,
+    val gradeColumnId: String? = null,
 )
 
 /**

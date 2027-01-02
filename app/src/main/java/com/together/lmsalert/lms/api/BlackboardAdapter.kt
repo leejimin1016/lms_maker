@@ -1,122 +1,172 @@
 package com.together.lmsalert.lms.api
 
+import com.together.lmsalert.assignmentLink
 import com.together.lmsalert.lms.LmsConfig
-import com.together.lmsalert.lms.model.LmsProvider
-import okhttp3.CookieJar
-import com.together.lmsalert.lms.model.LmsAnnouncement
-import com.together.lmsalert.lms.model.LmsAssignment
-import com.together.lmsalert.lms.model.LmsCourse
-import com.together.lmsalert.lms.model.LmsFetchResult
+import com.together.lmsalert.lms.model.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.Instant
+import java.util.UUID
 
-/**
- * Blackboard Learn 계열 LMS용 백엔드 어댑터 (`/learn/api/public/v1/...`).
- * 기존 UI/UX는 [LmsApiAdapter] 인터페이스만 사용하므로 화면 변경이 필요 없다.
- */
-class BlackboardAdapter(
-    cookieJar: CookieJar,
+private fun JsonObject.text(key: String) = this[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+private fun JsonObject.obj(key: String) = this[key] as? JsonObject
+
+// Blackboard primary keys are strings such as "_123_1". Keep the exact key for API requests.
+private fun localId(key: String) = UUID.nameUUIDFromBytes(key.toByteArray()).mostSignificantBits
+
+class BlackboardAdapter internal constructor(
+    private val client: OkHttpClient,
+    private val base: String,
 ) : LmsApiAdapter {
+    constructor(cookieJar: CookieJar) : this(
+        OkHttpClient.Builder().cookieJar(cookieJar).followRedirects(false).build(),
+        LmsConfig.baseUrl,
+    )
+
     override val provider = LmsProvider.BLACKBOARD
+    private val api = "${base}learn/api/public/"
+    private fun endpoint(path: String) = "$api$path".toHttpUrl()
 
-    private val json = Json { ignoreUnknownKeys = true }
-
-    private val client = OkHttpClient.Builder()
-        .cookieJar(cookieJar)
-        .followRedirects(false)
-        .build()
-
-    override suspend fun isSessionValid(): Boolean = withContext(Dispatchers.IO) {
-        val base = LmsConfig.baseUrl
-        if (base.isBlank()) return@withContext false
-        val request = Request.Builder()
-            .url("${base}learn/api/public/v1/users/me")
-            .get()
-            .build()
-        runCatching {
-            client.newCall(request).execute().use { response -> response.isSuccessful }
-        }.getOrDefault(false)
-    }
-
-    override suspend fun fetchCurrentUser(): CanvasUserDto = withContext(Dispatchers.IO) {
-        val obj = getJsonObject("learn/api/public/v1/users/me") ?: error("사용자 조회 실패")
-        val name = obj.get("name")?.jsonObject?.let { n ->
-            val given = n["given"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val family = n["family"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            "$family$given".ifBlank { null }
-        } ?: LmsConfig.currentSchool.name
-        CanvasUserDto(id = 0L, name = name)
-    }
-
-    override suspend fun fetchActiveCourses(): List<LmsCourse> = withContext(Dispatchers.IO) {
-        val obj = getJsonObject("learn/api/public/v1/users/me/courses?limit=50") ?: error("LMS 응답을 확인할 수 없습니다.")
-        val results = obj["results"]?.jsonArray ?: error("LMS 응답을 확인할 수 없습니다.")
-        results.mapNotNull { elem ->
-            val courseIdStr = elem.jsonObject["courseId"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val detail = getJsonObject("learn/api/public/v1/courses/$courseIdStr")
-            val name = detail?.get("name")?.jsonPrimitive?.contentOrNull ?: courseIdStr
-            val code = detail?.get("courseId")?.jsonPrimitive?.contentOrNull
-            LmsCourse(id = courseIdStr.hashCode().toLong(), name = name, code = code)
+    private fun read(url: HttpUrl): JsonObject {
+        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if (response.code == 401 || response.code == 302 ||
+                (response.isSuccessful && response.body?.contentType()?.subtype == "html")
+            ) {
+                throw LmsAuthException("로그인이 필요합니다.")
+            }
+            if (response.code != 200) throw LmsHttpException(response.code, "Blackboard 조회 실패")
+            return Json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
         }
     }
 
-    override suspend fun fetchAssignments(course: LmsCourse): List<LmsAssignment> = emptyList()
+    private suspend fun pages(path: String): List<JsonObject> {
+        val rows = mutableListOf<JsonObject>()
+        val visited = mutableSetOf<HttpUrl>()
+        var url = endpoint(path)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            check(visited.add(url) && visited.size <= 1000) { "Blackboard 페이지 순환" }
+            val response = read(url)
+            val results = response["results"] as? JsonArray ?: error("목록 응답 누락")
+            results.forEach { rows.add(it.jsonObject) }
+            val paging = response["paging"]?.takeUnless { it is JsonNull }?.jsonObject
+            val next = paging?.text("nextPage") ?: return rows
+            val target = url.resolve(next) ?: error("다음 페이지 주소 오류")
+            check(target.scheme == url.scheme && target.host == url.host && target.port == url.port &&
+                target.encodedPath == url.encodedPath && target.username.isEmpty() &&
+                target.password.isEmpty() && target.fragment == null)
+            url = target
+        }
+    }
+
+    override suspend fun isSessionValid(): Boolean = try {
+        fetchCurrentUser()
+        true
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+
+    override suspend fun fetchCurrentUser(): CanvasUserDto = withContext(Dispatchers.IO) {
+        val user = read(endpoint("v1/users/me"))
+        val name = user.obj("name")?.let {
+            it.text("family").orEmpty() + it.text("given").orEmpty()
+        }
+        CanvasUserDto(localId(checkNotNull(user.text("id"))), name?.ifBlank { null })
+    }
+
+    override suspend fun fetchActiveCourses(): List<LmsCourse> = withContext(Dispatchers.IO) {
+        pages("v1/users/me/courses?expand=course&limit=50").mapNotNull { membership ->
+            val id = checkNotNull(membership.text("courseId"))
+            val course = membership.obj("course") ?: optionalSection {
+                read(endpoint("v3/courses").newBuilder().addPathSegment(id).build())
+            }
+            if (course?.text("organization") == "true" ||
+                membership.obj("availability")?.text("available") == "No" ||
+                course?.obj("availability")?.text("available") == "No"
+            ) return@mapNotNull null
+            LmsCourse(id.hashCode().toLong(), course?.text("name") ?: id, course?.text("courseId"), remoteId = id)
+        }.distinctBy { it.remoteId }
+    }
+
+    override suspend fun fetchAssignments(course: LmsCourse): List<LmsAssignment> = withContext(Dispatchers.IO) {
+        val courseKey = checkNotNull(course.remoteId)
+        require(courseKey.matches(Regex("[A-Za-z0-9_-]+")))
+        val columns = pages("v2/courses/$courseKey/gradebook/columns?limit=50")
+        val tasks = linkedMapOf<String, LmsAssignment>()
+        for (column in columns) {
+            currentCoroutineContext().ensureActive()
+            val contentId = column.text("contentId") ?: continue
+            if (contentId in tasks || column.obj("availability")?.text("available") == "No") continue
+            val grading = column.obj("grading")
+            if (grading?.text("type") in setOf("Manual", "Calculated")) continue
+            val url = endpoint("v1/courses/$courseKey/contents").newBuilder().addPathSegment(contentId).build()
+            val content = read(url)
+            val handler = content.obj("contentHandler")?.text("id")
+            val subtype = content.text("subtype")
+            check(handler != null || subtype != null) { "콘텐츠 유형 누락" }
+            if (handler != "resource/x-bb-assignment" && !subtype.equals("assignment", true)) continue
+            val link = (content["links"] as? JsonArray).orEmpty().firstNotNullOfOrNull { entry ->
+                val item = entry.jsonObject
+                if (item.text("rel") == "alternate") assignmentLink(base, item.text("href")) else null
+            }
+            tasks[contentId] = LmsAssignment(
+                id = localId(contentId),
+                courseId = course.id,
+                courseName = course.name,
+                title = content.text("title") ?: column.text("displayName") ?: column.text("name") ?: "과제",
+                dueAt = grading?.text("due")?.let(Instant::parse),
+                submissionState = SubmissionState.UNKNOWN,
+                htmlUrl = link,
+                gradeColumnId = column.text("id"),
+            )
+        }
+        tasks.values.toList()
+    }
 
     override suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> =
         withContext(Dispatchers.IO) {
-            val obj = getJsonObject("learn/api/public/v1/announcements?limit=30") ?: error("LMS 응답을 확인할 수 없습니다.")
-            val results = obj["results"]?.jsonArray ?: error("LMS 응답을 확인할 수 없습니다.")
-            results.mapNotNull { elem ->
-                val item = elem.jsonObject
-                val idStr = item["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val title = item["title"]?.jsonPrimitive?.contentOrNull ?: "공지"
-                val body = item["body"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val created = item["created"]?.jsonPrimitive?.contentOrNull
+            pages("v1/announcements?limit=30").map { item ->
                 LmsAnnouncement(
-                    id = idStr.hashCode().toLong(),
+                    id = checkNotNull(item.text("id")).hashCode().toLong(),
                     courseId = 0L,
                     courseName = LmsConfig.currentSchool.name,
-                    title = title,
-                    message = body,
-                    postedAt = created?.let { runCatching { Instant.parse(it) }.getOrNull() },
+                    title = item.text("title") ?: "공지",
+                    message = item.text("body").orEmpty(),
+                    postedAt = item.text("created")?.let { runCatching { Instant.parse(it) }.getOrNull() },
                 )
             }.sortedByDescending { it.postedAt }
         }
 
-    override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
+    override suspend fun fetchAll(): LmsFetchResult {
         val user = fetchCurrentUser()
         val courses = fetchActiveCourses()
-        val announcements = optionalSection { fetchAnnouncements(courses) }
-        LmsFetchResult(
+        val failed = mutableSetOf<Long>()
+        val assignments = courses.flatMap { course ->
+            val tasks = optionalSection { fetchAssignments(course) }
+            if (tasks == null) failed.add(course.id)
+            tasks.orEmpty()
+        }
+        val news = optionalSection { fetchAnnouncements(courses) }
+        return LmsFetchResult(
             provider = provider,
+            accountId = user.id,
             userName = user.name ?: LmsConfig.currentSchool.name,
             courses = courses,
-            assignments = emptyList(),
-            announcements = announcements.orEmpty(),
-            announcementsFailed = announcements == null,
+            assignments = assignments,
+            completeCourseIds = courses.map { it.id }.toSet() - failed,
+            failedCourseIds = failed,
+            announcements = news.orEmpty(),
+            announcementsFailed = news == null,
         )
-    }
-
-    private fun getJsonObject(path: String): JsonObject? {
-        val base = LmsConfig.baseUrl
-        if (base.isBlank()) return null
-        val request = Request.Builder().url("$base$path").get().build()
-        return optionalSection {
-            client.newCall(request).execute().use { response ->
-                if (response.code == 401 || response.code == 302) throw LmsAuthException("로그인이 필요합니다.")
-                if (!response.isSuccessful) return@use null
-                val raw = response.body?.string().orEmpty()
-                json.parseToJsonElement(raw).jsonObject
-            }
-        }
     }
 }
