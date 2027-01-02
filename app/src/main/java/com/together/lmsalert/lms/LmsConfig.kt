@@ -113,6 +113,7 @@ object LmsConfig {
             return SchoolProfile(name = trimmed, baseUrl = url)
         }
         val normalized = trimmed.lowercase().replace(" ", "")
+        if (normalized.length < 2) return null
         return keywordAliases.firstOrNull { (keys, _) ->
             keys.any { key -> normalized == key || normalized.contains(key) || key.contains(normalized) }
         }?.second

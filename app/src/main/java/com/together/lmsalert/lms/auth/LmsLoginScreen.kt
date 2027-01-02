@@ -80,6 +80,12 @@ fun LmsLoginScreen(
             Button(
                 onClick = {
                     val currentInput = schoolName.trim()
+                    if (!currentInput.contains(".") && currentInput.replace(" ", "").length < 2) {
+                        matchedSchool = null
+                        isError = true
+                        statusMessage = "학교 이름은 2글자 이상 입력해 주세요. (예: 한양, 인하, 인천)"
+                        return@Button
+                    }
                     val found = LmsConfig.findSchoolByInput(currentInput)
                     if (found == null) {
                         matchedSchool = null
