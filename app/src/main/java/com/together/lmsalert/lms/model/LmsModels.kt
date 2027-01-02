@@ -59,6 +59,11 @@ data class LmsAssignment(
     val dueAt: Instant? = null,
     val submissionState: SubmissionState = SubmissionState.UNKNOWN,
     val htmlUrl: String? = null,
+    val canSubmit: Boolean? = null,
+    @Serializable(with = InstantSerializer::class)
+    val opensAt: Instant? = null,
+    @Serializable(with = InstantSerializer::class)
+    val closesAt: Instant? = null,
 )
 
 /**

@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -53,22 +54,6 @@ internal fun remaining(due: Instant?, now: ZonedDateTime): String {
         minutes < 60 -> "${minutes}분 남음"
         else -> "${minutes / 60}시간 ${minutes % 60}분 남음"
     }
-}
-
-internal class HomeFeed(result: LmsFetchResult?, now: ZonedDateTime) {
-    private val visible = result?.assignments.orEmpty()
-        .filterNot { it.submissionState == SubmissionState.SUBMITTED }
-        .sortedBy { it.dueAt ?: Instant.MAX }
-    val tasks = visible.filter {
-        it.submissionState == SubmissionState.PENDING || it.submissionState == SubmissionState.MISSING
-    }
-    val unverified = visible.filter { it.submissionState == SubmissionState.UNKNOWN }
-    val other = tasks.filter { it.dueAt == null || it.dueAt <= now.toInstant() }
-    private val tomorrow = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant()
-    val today = tasks.filter { it.dueAt != null && it.dueAt > now.toInstant() && it.dueAt < tomorrow }
-    val upcoming = tasks.filter { it.dueAt != null && it.dueAt >= tomorrow }
-    val news = result?.announcements.orEmpty().sortedByDescending { it.postedAt }
-    val lectures = result?.lectures?.filterNot { it.completed }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -157,19 +142,27 @@ internal fun HomeScreen(
             IconButton(onRefresh) { Icon(Icons.Filled.Refresh, "새로고침", tint = PrimaryBlue) }
         }
         Block("🔥 오늘 마감") {
-            if (feed.today.isEmpty()) Hint(taskEmpty ?: "오늘 마감할 과제가 없어요.")
-            feed.today.forEach { task -> TaskRow(task, now, open, true) }
+            if (feed.tasks.today.isEmpty()) Hint(taskEmpty ?: "오늘 마감할 과제가 없어요.")
+            feed.tasks.today.forEach { task -> TaskRow(task, now, open, true) }
+        }
+        if (feed.tasks.available.isNotEmpty()) {
+            Block("기한 후 제출 가능", { panel = Panel.TASKS }) {
+                feed.tasks.available.take(3).forEach { TaskRow(it, now, open) }
+            }
         }
         Block("📚 다가오는 과제", { panel = Panel.TASKS }) {
-            if (feed.upcoming.isEmpty()) Hint(taskEmpty ?: "예정된 과제가 없어요.")
-            feed.upcoming.take(3).forEach { TaskRow(it, now, open) }
-            val other = feed.other.size
-            if (other > 0) TextButton({ panel = Panel.TASKS }) { Text("기한 경과·마감 미정 ${other}개 보기") }
+            if (feed.tasks.upcoming.isEmpty()) Hint(taskEmpty ?: "예정된 과제가 없어요.")
+            feed.tasks.preview.forEach { TaskRow(it, now, open) }
+            feed.tasks.secondary.forEach { (label, rows) ->
+                if (rows.isNotEmpty()) TextButton({ panel = Panel.TASKS }) {
+                    Text("$label ${rows.size}개 보기")
+                }
+            }
         }
-        if (feed.unverified.isNotEmpty()) {
+        if (feed.unverified.size > 0) {
             Block("제출 확인 필요 ${feed.unverified.size}개", { panel = Panel.TASKS }) {
                 Hint("학교에서 제출 상태를 제공하지 않아 미제출 건수에서 제외했어요.")
-                feed.unverified.take(3).forEach { TaskRow(it, now, open) }
+                feed.unverified.ordered.take(3).forEach { TaskRow(it, now, open) }
             }
         }
         Block("🎬 미시청 온라인 강의", { panel = Panel.CLASSES }) {
@@ -190,11 +183,11 @@ internal fun HomeScreen(
                 when (selected) {
                     Panel.TASKS -> {
                         item { Hint(taskEmpty ?: "미제출 과제 ${feed.tasks.size}개") }
-                        items(feed.today + feed.upcoming + feed.other) { TaskRow(it, now, open) }
-                        if (feed.unverified.isNotEmpty()) {
+                        taskGroups(feed.tasks, now, open)
+                        if (feed.unverified.size > 0) {
                             item { HorizontalDivider() }
                             item { Hint("제출 확인 필요 ${feed.unverified.size}개") }
-                            items(feed.unverified) { TaskRow(it, now, open) }
+                            taskGroups(feed.unverified, now, open)
                         }
                     }
                     Panel.CLASSES -> {
@@ -206,10 +199,10 @@ internal fun HomeScreen(
                         items(feed.news) { NewsRow(it, key(it) !in read, showNews) }
                     }
                     Panel.ALERTS -> {
-                        if (feed.today.isEmpty() && unread.isEmpty()) item {
+                        if (feed.tasks.today.isEmpty() && unread.isEmpty()) item {
                             Hint(if (fetchResult == null) noData else "새 알림이 없어요.")
                         }
-                        items(feed.today) { TaskRow(it, now, open, true) }
+                        items(feed.tasks.today) { TaskRow(it, now, open, true) }
                         items(unread) { NewsRow(it, true, showNews) }
                     }
                 }
@@ -242,6 +235,15 @@ private fun Block(title: String, more: (() -> Unit)? = null, content: @Composabl
     }
 }
 
+private fun LazyListScope.taskGroups(tasks: DeadlineGroups, now: ZonedDateTime, open: (String?) -> Unit) {
+    tasks.groups.forEach { (label, rows) ->
+        if (rows.isNotEmpty()) {
+            item { Text("$label · ${rows.size}개", fontWeight = FontWeight.Bold) }
+            items(rows) { TaskRow(it, now, open) }
+        }
+    }
+}
+
 @Composable
 private fun TaskRow(task: LmsAssignment, now: ZonedDateTime, open: (String?) -> Unit, today: Boolean = false) {
     val due = task.dueAt?.atZone(now.zone)
@@ -260,7 +262,18 @@ private fun TaskRow(task: LmsAssignment, now: ZonedDateTime, open: (String?) -> 
             SubmissionState.UNKNOWN -> Hint("제출 여부 확인 필요")
             SubmissionState.SUBMITTED -> Unit
         }
-        if (today) {
+        val late = if (due != null && !due.isAfter(now)) task.lateStatus(now.toInstant()) else null
+        if (late != null) {
+            val boundary = when (late) {
+                LateStatus.OPEN -> task.closesAt
+                LateStatus.FUTURE -> task.opensAt
+                else -> null
+            }
+            val time = boundary?.atZone(now.zone)?.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+            val suffix = if (time == null) "" else if (late == LateStatus.OPEN) " · $time 까지" else " · $time 부터"
+            Text("추가 제출 · ${late.label}$suffix", color = if (late == LateStatus.OPEN) SuccessGreen else TextSecondary)
+        }
+        if (today || late == LateStatus.OPEN) {
             val hasLink = !task.htmlUrl.isNullOrBlank()
             Button({ open(if (hasLink) task.htmlUrl else LmsConfig.baseUrl) },
                 Modifier.align(Alignment.End), colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)) {

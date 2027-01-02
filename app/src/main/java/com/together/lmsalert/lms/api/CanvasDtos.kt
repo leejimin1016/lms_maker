@@ -51,6 +51,10 @@ data class CanvasAssignmentDto(
     @SerialName("due_at") val dueAt: String? = null,
     @SerialName("html_url") val htmlUrl: String? = null,
     val submission: CanvasSubmissionDto? = null,
+    @SerialName("can_submit") val canSubmit: Boolean? = null,
+    @SerialName("locked_for_user") val locked: Boolean? = null,
+    @SerialName("unlock_at") val unlockAt: String? = null,
+    @SerialName("lock_at") val lockAt: String? = null,
 ) {
     fun toModel(courseName: String): LmsAssignment = LmsAssignment(
         id = id,
@@ -59,6 +63,9 @@ data class CanvasAssignmentDto(
         title = name?.takeIf { it.isNotBlank() } ?: "과제 #$id",
         dueAt = dueAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
         submissionState = submission?.toState() ?: SubmissionState.UNKNOWN,
+        canSubmit = if (locked == true) false else canSubmit,
+        opensAt = unlockAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
+        closesAt = lockAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
         htmlUrl = htmlUrl,
     )
 }

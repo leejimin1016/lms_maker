@@ -6,7 +6,10 @@ import com.together.lmsalert.lms.model.LmsAnnouncement
 import com.together.lmsalert.lms.model.LmsAssignment
 import com.together.lmsalert.lms.model.LmsCourse
 import com.together.lmsalert.lms.model.LmsFetchResult
+import java.time.Instant
+import com.together.lmsalert.lms.model.SubmissionState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -56,7 +59,27 @@ class LmsApiClient(
      */
     override suspend fun fetchAssignments(course: LmsCourse): List<LmsAssignment> = withContext(Dispatchers.IO) {
         val body = get("api/v1/courses/${course.id}/assignments?include[]=submission&per_page=50")
-        json.decodeFromString<List<CanvasAssignmentDto>>(body).map { it.toModel(course.name) }
+        val now = Instant.now()
+        json.decodeFromString<List<CanvasAssignmentDto>>(body).map { dto ->
+            val task = dto.toModel(course.name)
+            // Canvas exposes can_submit on the single-assignment endpoint.
+            if (task.dueAt == null || task.dueAt > now || task.canSubmit != null ||
+                task.submissionState == SubmissionState.SUBMITTED ||
+                task.closesAt?.isAfter(now) == false || task.opensAt?.isAfter(now) == true
+            ) return@map task
+            ensureActive()
+            val detail = runCatching {
+                val path = "api/v1/courses/${course.id}/assignments/${task.id}?include[]=can_submit"
+                json.decodeFromString<CanvasAssignmentDto>(get(path))
+            }.getOrNull() ?: return@map task
+            dto.copy(
+                canSubmit = detail.canSubmit,
+                locked = detail.locked ?: dto.locked,
+                submission = detail.submission ?: dto.submission,
+                lockAt = detail.lockAt ?: dto.lockAt,
+                unlockAt = detail.unlockAt ?: dto.unlockAt,
+            ).toModel(course.name)
+        }
     }
 
     /**
