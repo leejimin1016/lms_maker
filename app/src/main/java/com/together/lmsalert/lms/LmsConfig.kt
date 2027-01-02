@@ -51,7 +51,7 @@ object LmsConfig {
         // 추가: 서성한 · 국숭세단+과기 · 광명상가+여대 · 지거국 · 한서삼/인가경
         SchoolProfile(name = "서강대학교", baseUrl = "https://eclass.sogang.ac.kr/"),
         SchoolProfile(name = "서울과학기술대학교", baseUrl = "https://eclass.seoultech.ac.kr/"),
-        SchoolProfile(name = "성신여자대학교", baseUrl = "https://lms.sungshin.ac.kr/"),
+        SchoolProfile(name = "성신여자대학교", baseUrl = "https://slms.sungshin.ac.kr/"),
         SchoolProfile(name = "광운대학교", baseUrl = "https://klas.kw.ac.kr/"),
         SchoolProfile(name = "명지대학교", baseUrl = "https://lms.mju.ac.kr/"),
         SchoolProfile(name = "상명대학교", baseUrl = "https://ecampus.smu.ac.kr/"),

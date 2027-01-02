@@ -43,6 +43,7 @@ object LmsAdapterFactory {
         "cyber.inu.ac.kr",
         "cyber.gachon.ac.kr",
         "lms.kyonggi.ac.kr",
+        "slms.sungshin.ac.kr",
         "coursemos.kr",
     )
 
@@ -59,8 +60,6 @@ object LmsAdapterFactory {
         "cn.hongik.ac.kr",
         "eclass.sogang.ac.kr",
         "eclass.seoultech.ac.kr",
-        "lms.sungshin.ac.kr",
-        "slms.sungshin.ac.kr",
         "klas.kw.ac.kr",
         "lms.mju.ac.kr",
         "cyber.swu.ac.kr",
