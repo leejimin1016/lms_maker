@@ -48,6 +48,28 @@ object LmsConfig {
         SchoolProfile(name = "경북대학교", baseUrl = "https://lms.knu.ac.kr/"),
         SchoolProfile(name = "전남대학교", baseUrl = "https://sel.jnu.ac.kr/"),
         SchoolProfile(name = "충남대학교", baseUrl = "https://cyber.cnu.ac.kr/"),
+        // 추가: 서성한 · 국숭세단+과기 · 광명상가+여대 · 지거국 · 한서삼/인가경
+        SchoolProfile(name = "서강대학교", baseUrl = "https://eclass.sogang.ac.kr/"),
+        SchoolProfile(name = "서울과학기술대학교", baseUrl = "https://eclass.seoultech.ac.kr/"),
+        SchoolProfile(name = "성신여자대학교", baseUrl = "https://lms.sungshin.ac.kr/"),
+        SchoolProfile(name = "광운대학교", baseUrl = "https://klas.kw.ac.kr/"),
+        SchoolProfile(name = "명지대학교", baseUrl = "https://lms.mju.ac.kr/"),
+        SchoolProfile(name = "상명대학교", baseUrl = "https://ecampus.smu.ac.kr/"),
+        SchoolProfile(name = "가톨릭대학교", baseUrl = "https://e-cyber.catholic.ac.kr/"),
+        SchoolProfile(name = "서울여자대학교", baseUrl = "https://cyber.swu.ac.kr/"),
+        SchoolProfile(name = "동덕여자대학교", baseUrl = "https://lms.dongduk.ac.kr/"),
+        SchoolProfile(name = "덕성여자대학교", baseUrl = "https://lms.duksung.ac.kr/"),
+        SchoolProfile(name = "전북대학교", baseUrl = "https://lms.jbnu.ac.kr/"),
+        SchoolProfile(name = "충북대학교", baseUrl = "https://ecampus.cbnu.ac.kr/"),
+        SchoolProfile(name = "강원대학교", baseUrl = "https://eruri.kangwon.ac.kr/"),
+        SchoolProfile(name = "경상국립대학교", baseUrl = "https://lms.gnu.ac.kr/"),
+        SchoolProfile(name = "한성대학교", baseUrl = "https://learn.hansung.ac.kr/"),
+        SchoolProfile(name = "서경대학교", baseUrl = "https://eclass.skuniv.ac.kr/"),
+        SchoolProfile(name = "삼육대학교", baseUrl = "https://lms.syu.ac.kr/"),
+        SchoolProfile(name = "인천대학교", baseUrl = "https://cyber.inu.ac.kr/"),
+        SchoolProfile(name = "가천대학교", baseUrl = "https://cyber.gachon.ac.kr/"),
+        SchoolProfile(name = "경기대학교", baseUrl = "https://lms.kyonggi.ac.kr/"),
+        SchoolProfile(name = "제주대학교", baseUrl = "https://lms.jejunu.ac.kr/"),
     )
 
     private val keywordAliases: List<Pair<List<String>, SchoolProfile>> = presets.map { profile ->
