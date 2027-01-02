@@ -86,7 +86,7 @@ import com.together.lmsalert.ui.theme.TextSecondary
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
+import com.together.lmsalert.lms.model.SubmissionState
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -194,7 +194,8 @@ private fun CalendarScreen(
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    val zoneId = remember { ZoneId.systemDefault() }
+    val now = rememberDeadlineClock(assignments)
+    val zoneId = now.zone
     val selectedEvents = personalEvents.filter { it.includesDate(selectedDate) }
     val selectedAssignments = assignments.filter { a ->
         a.dueAt?.atZone(zoneId)?.toLocalDate() == selectedDate
@@ -346,6 +347,11 @@ private fun CalendarScreen(
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text(assignment.courseName, fontSize = 12.sp, color = PrimaryBlue)
                                 Text(assignment.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                                val deadline = deadlineTime(assignment.dueAt, now)
+                                deadline.caption?.let { caption ->
+                                    val status = if (assignment.submissionState == SubmissionState.SUBMITTED) "제출 완료" else deadline.badge
+                                    Text("$caption · $status", fontSize = 13.sp, color = TextSecondary)
+                                }
                             }
                         }
                     }

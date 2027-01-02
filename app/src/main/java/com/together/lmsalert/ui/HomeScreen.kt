@@ -33,27 +33,28 @@ import com.together.lmsalert.ui.theme.*
 import kotlinx.coroutines.delay
 import java.time.*
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 private enum class Panel(val title: String) {
     TASKS("과제 전체"), CLASSES("미시청 온라인 강의"), NEWS("과목 공지"), ALERTS("알림")
 }
 
 private val urgent = Color(0xFFC23F23)
-private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
-
-internal fun remaining(due: Instant?, now: ZonedDateTime): String {
-    if (due == null) return "마감 미정"
-    val local = due.atZone(now.zone)
-    if (!local.isAfter(now)) return "기한 경과"
-    val days = ChronoUnit.DAYS.between(now.toLocalDate(), local.toLocalDate())
-    if (days > 0) return "D-$days"
-    val minutes = Duration.between(now, local).toMinutes()
-    return when {
-        minutes < 1 -> "1분 미만"
-        minutes < 60 -> "${minutes}분 남음"
-        else -> "${minutes / 60}시간 ${minutes % 60}분 남음"
+@Composable
+internal fun rememberDeadlineClock(tasks: List<LmsAssignment>): ZonedDateTime {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val current by produceState(ZonedDateTime.now(), lifecycle, tasks) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val now = ZonedDateTime.now()
+                value = now
+                delay(nextTickMillis(now, tasks))
+            }
+        }
     }
+    return current
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,12 +67,7 @@ internal fun HomeScreen(
     onRefresh: () -> Unit,
     onOpenLogin: () -> Unit,
 ) {
-    val now by produceState(ZonedDateTime.now()) {
-        while (true) {
-            value = ZonedDateTime.now()
-            delay(60_000L - value.second * 1000L - value.nano / 1000000L)
-        }
-    }
+    val now = rememberDeadlineClock(fetchResult?.assignments.orEmpty())
     val feed = remember(fetchResult, now) {
         HomeFeed(fetchResult, now)
     }
@@ -247,15 +243,16 @@ private fun LazyListScope.taskGroups(tasks: DeadlineGroups, now: ZonedDateTime, 
 @Composable
 private fun TaskRow(task: LmsAssignment, now: ZonedDateTime, open: (String?) -> Unit, today: Boolean = false) {
     val due = task.dueAt?.atZone(now.zone)
+    val deadline = deadlineTime(task.dueAt, now)
     val color = if (today) urgent else PrimaryBlue
     Column(Modifier.fillMaxWidth().clickable { open(task.htmlUrl) }.padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(task.courseName, Modifier.weight(1f), color = TextSecondary, fontSize = 13.sp)
-            Text(remaining(task.dueAt, now), color = color, fontWeight = FontWeight.Bold)
+            Text(deadline.badge, color = color, fontWeight = FontWeight.Bold)
         }
         Text(task.title, color = TextPrimary, fontWeight = FontWeight.SemiBold)
-        if (due != null) Hint((if (today) "" else "${due.toLocalDate()} ") + due.format(clockFormat) + " 마감")
+        deadline.caption?.let { Hint(it) }
         when (task.submissionState) {
             SubmissionState.PENDING -> Hint("미제출")
             SubmissionState.MISSING -> Text("제출 누락", color = urgent, fontWeight = FontWeight.Bold)
