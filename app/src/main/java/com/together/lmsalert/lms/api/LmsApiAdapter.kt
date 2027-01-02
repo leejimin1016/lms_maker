@@ -59,7 +59,6 @@ object LmsAdapterFactory {
         "eclass.hufs.ac.kr",
         "eclass.sogang.ac.kr",
         "eclass.seoultech.ac.kr",
-        "klas.kw.ac.kr",
         "lms.mju.ac.kr",
         "cyber.swu.ac.kr",
         "eclass.dongduk.ac.kr",

@@ -52,7 +52,7 @@ object LmsConfig {
         SchoolProfile(name = "서강대학교", baseUrl = "https://eclass.sogang.ac.kr/"),
         SchoolProfile(name = "서울과학기술대학교", baseUrl = "https://eclass.seoultech.ac.kr/"),
         SchoolProfile(name = "성신여자대학교", baseUrl = "https://slms.sungshin.ac.kr/"),
-        SchoolProfile(name = "광운대학교", baseUrl = "https://klas.kw.ac.kr/"),
+        SchoolProfile(name = "광운대학교", baseUrl = "https://canvas.kw.ac.kr/"),
         SchoolProfile(name = "명지대학교", baseUrl = "https://lms.mju.ac.kr/"),
         SchoolProfile(name = "상명대학교", baseUrl = "https://ecampus.smu.ac.kr/"),
         SchoolProfile(name = "가톨릭대학교", baseUrl = "https://e-cyber.catholic.ac.kr/"),
