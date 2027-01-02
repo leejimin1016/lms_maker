@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.together.lmsalert.AppPreferences
 import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.model.*
 import com.together.lmsalert.ui.theme.*
@@ -67,11 +68,25 @@ internal fun HomeScreen(
     onOpenLogin: () -> Unit,
 ) {
     val now = rememberDeadlineClock(fetchResult?.assignments.orEmpty())
-    val feed = remember(fetchResult, now) {
-        HomeFeed(fetchResult, now)
-    }
-    var panel by remember { mutableStateOf<Panel?>(null) }
     val context = LocalContext.current
+    val preferences = remember { AppPreferences(context) }
+    val catalog = remember(fetchResult) { CourseCatalog(fetchResult) }
+    val storageKey = hiddenCourseKey(LmsConfig.baseUrl, fetchResult?.accountId)
+    var hidden by remember(storageKey, loggedIn, LmsConfig.baseUrl) {
+        mutableStateOf(preferences.hiddenCourses(storageKey))
+    }
+    var selectedCourse by remember(storageKey, loggedIn, LmsConfig.baseUrl) { mutableStateOf<Long?>(null) }
+    val filter = CourseFilter(selectedCourse?.takeIf { it in catalog.options }, hidden)
+    val changeFilter: (CourseFilter) -> Unit = { next ->
+        selectedCourse = next.selected
+        if (hidden != next.hidden) {
+            hidden = next.hidden
+            preferences.saveHiddenCourses(storageKey, hidden)
+        }
+    }
+    val visible = remember(fetchResult, filter) { fetchResult?.let { catalog.visible(it, filter) } }
+    val feed = remember(visible, now) { HomeFeed(visible, now) }
+    var panel by remember { mutableStateOf<Panel?>(null) }
     val openAssignment: (String?) -> Unit = { url ->
         context.startActivity(com.together.lmsalert.AssignmentActivity.intentFor(context, url))
     }
@@ -84,7 +99,7 @@ internal fun HomeScreen(
     }
     val user = fetchResult?.userName?.trim().orEmpty()
     val prefs = context.getSharedPreferences("home_read", Context.MODE_PRIVATE)
-    val account = "${LmsConfig.baseUrl}|${com.together.lmsalert.AppPreferences(context).loginId}|$user"
+    val account = "${LmsConfig.baseUrl}|${preferences.loginId}|$user"
     var read by remember(account) { mutableStateOf(prefs.getStringSet(account, null).orEmpty()) }
     fun key(n: LmsAnnouncement) = "${n.courseId}:${n.id}"
     val unread = feed.news.filterNot { key(it) in read }
@@ -117,6 +132,7 @@ internal fun HomeScreen(
                 Icon(Icons.Filled.Notifications, "알림", tint = PrimaryBlue)
             }
         }
+        CoursePicker(catalog.options, filter, changeFilter)
         Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF204AC5), PrimaryBlue)),
             RoundedCornerShape(22.dp)).padding(vertical = 18.dp)) {
             val counts = listOf(
@@ -178,6 +194,7 @@ internal fun HomeScreen(
             LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Text(selected.title, fontWeight = FontWeight.Bold, fontSize = 22.sp) }
+                item { CoursePicker(catalog.options, filter, changeFilter) }
                 when (selected) {
                     Panel.TASKS -> {
                         item { Hint(taskEmpty ?: "미제출 과제 ${feed.tasks.size}개") }

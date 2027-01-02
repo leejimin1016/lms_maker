@@ -111,4 +111,5 @@ data class HomeLecture(
     val percent: Int?,
     val completed: Boolean,
     val url: String?,
+    val courseId: Long = 0L,
 )

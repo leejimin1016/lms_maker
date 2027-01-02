@@ -25,6 +25,17 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_LOGIN_ID, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LOGIN_ID, value.trim()).apply()
 
+    fun hiddenCourses(key: String): Set<Long> =
+        prefs.getStringSet(key, null).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+
+    fun saveHiddenCourses(key: String, ids: Set<Long>) {
+        prefs.edit().putStringSet(key, ids.map { it.toString() }.toSet()).apply()
+    }
+
+    fun clearSessionCourses() {
+        prefs.edit().remove(com.together.lmsalert.ui.SESSION_COURSES).apply()
+    }
+
     var syncInterval: String
         get() = prefs.getString(KEY_SYNC_INTERVAL, "1시간") ?: "1시간"
         set(value) = prefs.edit().putString(KEY_SYNC_INTERVAL, value).apply()
