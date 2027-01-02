@@ -7,6 +7,11 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.together.lmsalert.calendar.PersonalEvent
 import com.together.lmsalert.lms.model.LmsFetchResult
 import com.together.lmsalert.sync.LmsRepository
+import com.together.lmsalert.sync.*
+import com.together.lmsalert.lms.model.LmsAssignment
+import com.together.lmsalert.lms.model.LmsAnnouncement
+import java.time.Instant
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.After
@@ -17,6 +22,9 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelTest {
     private val store = ViewModelStore()
+    private val network = MutableStateFlow(true)
+    private var saved: LmsSnapshot? = null
+    private lateinit var repository: LmsRepository
     private var calls = 0
     private var restores = 0
     private val logoutGate = CompletableDeferred<Unit>()
@@ -30,8 +38,14 @@ class MainViewModelTest {
     }
 
     private fun obtain(scope: CoroutineScope, signedIn: Boolean = true): MainViewModel {
-        val repository = LmsRepository(scope, { "school" }, { calls++; data }, { _, _ -> }, {})
+        val dao = object : SnapshotDao {
+            override suspend fun read(school: String, session: String) = saved
+            override suspend fun save(snapshot: LmsSnapshot) { saved = snapshot }
+            override suspend fun clear() { saved = null }
+        }
+        repository = LmsRepository(scope, { "school" }, { calls++; data }, { _, _ -> }, {}, dao)
         val actions = object : MainActions {
+            override val connectivity = network
             override fun initialState() = MainUiState("1h", emptySet(), emptyList())
             override fun restoreSession(): Boolean {
                 restores++
@@ -47,6 +61,47 @@ class MainViewModelTest {
         }
         val factory = viewModelFactory { initializer { MainViewModel(repository, actions) } }
         return ViewModelProvider.create(store, factory)[MainViewModel::class]
+    }
+
+    @Test fun airplaneModeRestoresRowsAndTimestampThenReconnectsOnce() = runTest {
+        val old = data.copy(assignments = listOf(LmsAssignment(1, 1, "A", "task")),
+            announcements = listOf(LmsAnnouncement(2, 1, "A", "title", "body")))
+        saved = LmsSnapshot.from("school", "", SyncState().accept(old, Instant.EPOCH))
+        network.value = false
+        val model = obtain(backgroundScope)
+        runCurrent()
+        val offline = model.state.value.sync
+        assertEquals(SyncPhase.OFFLINE, offline.phase)
+        assertEquals(old, offline.data)
+        assertEquals(Instant.EPOCH, offline.lastSuccess)
+        assertTrue(offline.message!!.contains("저장된 내용"))
+        assertEquals(0, calls)
+        network.value = true
+        runCurrent()
+        assertEquals(1, calls)
+        assertEquals(SyncPhase.SUCCESS, model.state.value.sync.phase)
+        assertEquals(data, model.state.value.sync.data)
+        assertNotEquals(Instant.EPOCH, model.state.value.sync.lastSuccess)
+    }
+
+    @Test fun offlineFirstRunAndBackgroundUpdate() = runTest {
+        network.value = false
+        val model = obtain(backgroundScope)
+        runCurrent()
+        assertNull(model.state.value.sync.lastSuccess)
+        assertTrue(model.state.value.sync.message!!.contains("저장된 조회 결과가 없어요"))
+        assertEquals(0, calls)
+        network.value = true
+        runCurrent()
+        val worker = async { repository.refresh() }
+        runCurrent()
+        assertEquals(SyncPhase.SUCCESS, worker.await())
+        assertEquals(2, calls)
+        assertEquals(repository.state.value, model.state.value.sync)
+        network.value = false
+        runCurrent()
+        assertEquals(SyncPhase.OFFLINE, model.state.value.sync.phase)
+        assertEquals(data, model.state.value.sync.data)
     }
 
     @Test fun recreationKeepsStateWithoutFetchingAgain() = runTest {

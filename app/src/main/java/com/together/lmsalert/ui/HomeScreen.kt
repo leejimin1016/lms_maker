@@ -77,7 +77,7 @@ internal fun HomeScreen(
         mutableStateOf(expired || syncState.phase == SyncPhase.FAILED)
     }
     val lastSuccess = syncState.lastSuccess?.atZone(ZoneId.systemDefault())
-        ?.format(DateTimeFormatter.ofPattern("MM.dd HH:mm")) ?: "아직 없음"
+        ?.format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")) ?: "아직 없음"
     val now = rememberDeadlineClock(fetchResult?.assignments.orEmpty())
     val context = LocalContext.current
     val preferences = remember { AppPreferences(context) }
@@ -191,10 +191,13 @@ internal fun HomeScreen(
                     Hint("마지막 전체 동기화 $lastSuccess")
                     if (partial) {
                         TextButton(onClick = { showFailure = true }) { Text("일부 갱신 실패 · 상세 보기") }
+                    } else if (syncState.phase == SyncPhase.OFFLINE) {
+                        Text(syncState.message.orEmpty(), color = PrimaryBlue, fontSize = 13.sp)
                     } else syncState.message?.let { Hint(it) }
                     if (refreshing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
                 when (syncState.phase) {
+                    SyncPhase.OFFLINE -> Unit
                     SyncPhase.EXPIRED -> TextButton(onOpenLogin) { Text("재로그인") }
                     SyncPhase.FAILED, SyncPhase.PARTIAL -> TextButton(onRefresh) { Text("재시도") }
                     else -> IconButton(onRefresh, enabled = !refreshing) {

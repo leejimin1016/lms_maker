@@ -3,7 +3,7 @@ package com.together.lmsalert.sync
 import com.together.lmsalert.lms.model.LmsFetchResult
 import java.time.Instant
 
-enum class SyncPhase { IDLE, RUNNING, SUCCESS, PARTIAL, FAILED, EXPIRED }
+enum class SyncPhase { IDLE, OFFLINE, RUNNING, SUCCESS, PARTIAL, FAILED, EXPIRED }
 
 data class SyncState(
     val phase: SyncPhase = SyncPhase.IDLE,
@@ -12,6 +12,8 @@ data class SyncState(
 ) {
     val message: String? get() = when (phase) {
         SyncPhase.IDLE -> null
+        SyncPhase.OFFLINE -> if (data == null) "오프라인 · 저장된 조회 결과가 없어요. 연결되면 자동으로 조회해요."
+            else "오프라인 · 저장된 내용을 표시하고 있어요. 연결되면 자동으로 갱신해요."
         SyncPhase.RUNNING -> "동기화 중…"
         SyncPhase.SUCCESS -> "동기화 완료"
         SyncPhase.EXPIRED -> "로그인이 만료됐어요. 다시 로그인해 주세요."

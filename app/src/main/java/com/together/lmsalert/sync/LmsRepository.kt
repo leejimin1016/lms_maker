@@ -46,6 +46,31 @@ class LmsRepository(
         }
     }
 
+    private suspend fun readCache(base: String, session: String): SyncState? = try {
+        snapshots?.read(base, session)?.restore()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    // A worker or a newer login always wins over a slow offline read.
+    suspend fun restoreOffline() {
+        val key = school() to sessionId()
+        val epoch = lock.withLock {
+            if (activeKey != null && activeKey != key) clearSession()
+            if (current.value.data != null || active?.isActive == true) return
+            activeKey = key
+            generation
+        }
+        val cached = readCache(key.first, key.second) ?: return
+        lock.withLock {
+            if (epoch == generation && key == (school() to sessionId()) &&
+                current.value.data == null && active?.isActive != true
+            ) current.value = cached
+        }
+    }
+
     suspend fun refresh(): SyncPhase {
         val request = lock.withLock {
             val base = school()
@@ -78,13 +103,7 @@ class LmsRepository(
         var previous = initial
         val result = try {
             if (initial.data == null && snapshots != null) {
-                val cached = try {
-                    snapshots.read(base, session)?.restore()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null // An unreadable cache should not block a fresh fetch.
-                }
+                val cached = readCache(base, session)
                 lock.withLock {
                     if (generation != epoch) return SyncPhase.IDLE
                     if (!matches()) {

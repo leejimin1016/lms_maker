@@ -6,6 +6,10 @@ import com.together.lmsalert.calendar.PersonalEvent
 import com.together.lmsalert.sync.LmsRepository
 import com.together.lmsalert.sync.SyncState
 import kotlinx.coroutines.CancellationException
+import com.together.lmsalert.sync.SyncPhase
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -22,6 +26,7 @@ data class MainUiState(
 )
 
 interface MainActions {
+    val connectivity: Flow<Boolean> get() = flowOf(true)
     fun initialState(): MainUiState
     fun restoreSession(): Boolean
     suspend fun logout()
@@ -38,22 +43,38 @@ class MainViewModel(
     val state = current.asStateFlow()
     private var changingSession = false
 
+    private var online: Boolean? = null
+
+    private fun display(sync: SyncState) =
+        if (online == false && sync.phase != SyncPhase.EXPIRED) sync.copy(phase = SyncPhase.OFFLINE)
+        else sync
+
     init {
         viewModelScope.launch {
             repository.state.collect { sync ->
-                current.update { if (it.loggedIn) it.copy(sync = sync) else it }
+                current.update { if (it.loggedIn) it.copy(sync = display(sync)) else it }
             }
         }
         if (actions.restoreSession()) {
             current.update { it.copy(loggedIn = true, sync = repository.state.value) }
-            refresh()
+        }
+        viewModelScope.launch {
+            actions.connectivity.distinctUntilChanged().collect { connected ->
+                online = connected
+                if (state.value.loggedIn && !state.value.showLogin) refresh()
+            }
         }
     }
 
     fun refresh() {
         if (changingSession) return
         if (!state.value.loggedIn) openLogin()
-        else viewModelScope.launch { repository.refresh() }
+        else if (online == false) viewModelScope.launch {
+            repository.restoreOffline()
+            if (online == false && state.value.loggedIn) {
+                current.update { it.copy(sync = display(repository.state.value)) }
+            }
+        } else if (online == true) viewModelScope.launch { repository.refresh() }
     }
 
     fun openLogin() {

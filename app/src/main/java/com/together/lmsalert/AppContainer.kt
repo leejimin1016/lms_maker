@@ -23,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
  * 원본 `LMSAlert.apk` 구조에 맞춘 앱 전역 의존성 컨테이너.
  */
 class AppContainer(context: Context) : MainActions {
+    override val connectivity = observeConnectivity(context.applicationContext)
     val preferences = AppPreferences(context)
     val cookieStore = PersistentCookieStore(context)
     val cookieJar = WebViewCookieJar(cookieStore)
