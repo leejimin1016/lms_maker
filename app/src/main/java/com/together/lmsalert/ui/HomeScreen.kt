@@ -35,7 +35,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 private enum class Panel(val title: String) {
-    TASKS("제출할 과제"), CLASSES("미시청 온라인 강의"), NEWS("과목 공지"), ALERTS("알림")
+    TASKS("과제 전체"), CLASSES("미시청 온라인 강의"), NEWS("과목 공지"), ALERTS("알림")
 }
 
 private val urgent = Color(0xFFC23F23)
@@ -56,8 +56,14 @@ internal fun remaining(due: Instant?, now: ZonedDateTime): String {
 }
 
 internal class HomeFeed(result: LmsFetchResult?, now: ZonedDateTime) {
-    val tasks = result?.assignments.orEmpty().filter { it.submissionState != SubmissionState.SUBMITTED }
+    private val visible = result?.assignments.orEmpty()
+        .filterNot { it.submissionState == SubmissionState.SUBMITTED }
         .sortedBy { it.dueAt ?: Instant.MAX }
+    val tasks = visible.filter {
+        it.submissionState == SubmissionState.PENDING || it.submissionState == SubmissionState.MISSING
+    }
+    val unverified = visible.filter { it.submissionState == SubmissionState.UNKNOWN }
+    val other = tasks.filter { it.dueAt == null || it.dueAt <= now.toInstant() }
     private val tomorrow = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant()
     val today = tasks.filter { it.dueAt != null && it.dueAt > now.toInstant() && it.dueAt < tomorrow }
     val upcoming = tasks.filter { it.dueAt != null && it.dueAt >= tomorrow }
@@ -131,7 +137,7 @@ internal fun HomeScreen(
         Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF204AC5), PrimaryBlue)),
             RoundedCornerShape(22.dp)).padding(vertical = 18.dp)) {
             val counts = listOf(
-                Triple("미제출 과제", if (taskEmpty == null) feed.tasks.count { it.submissionState != SubmissionState.UNKNOWN } else null, Panel.TASKS),
+                Triple("미제출 과제", if (taskEmpty == null) feed.tasks.size else null, Panel.TASKS),
                 Triple("미시청 강의", feed.lectures?.size, Panel.CLASSES),
                 Triple("새 공지", fetchResult?.let { unread.size }, Panel.NEWS)
             )
@@ -157,8 +163,14 @@ internal fun HomeScreen(
         Block("📚 다가오는 과제", { panel = Panel.TASKS }) {
             if (feed.upcoming.isEmpty()) Hint(taskEmpty ?: "예정된 과제가 없어요.")
             feed.upcoming.take(3).forEach { TaskRow(it, now, open) }
-            val other = feed.tasks.size - feed.today.size - feed.upcoming.size
+            val other = feed.other.size
             if (other > 0) TextButton({ panel = Panel.TASKS }) { Text("기한 경과·마감 미정 ${other}개 보기") }
+        }
+        if (feed.unverified.isNotEmpty()) {
+            Block("제출 확인 필요 ${feed.unverified.size}개", { panel = Panel.TASKS }) {
+                Hint("학교에서 제출 상태를 제공하지 않아 미제출 건수에서 제외했어요.")
+                feed.unverified.take(3).forEach { TaskRow(it, now, open) }
+            }
         }
         Block("🎬 미시청 온라인 강의", { panel = Panel.CLASSES }) {
             if (feed.lectures.isNullOrEmpty()) Hint(lectureEmpty)
@@ -177,9 +189,12 @@ internal fun HomeScreen(
                 item { Text(selected.title, fontWeight = FontWeight.Bold, fontSize = 22.sp) }
                 when (selected) {
                     Panel.TASKS -> {
-                        if (feed.tasks.isEmpty()) item { Hint(taskEmpty ?: "남은 과제가 없어요.") }
-                        items(feed.today + feed.upcoming + feed.tasks.filter { it.dueAt == null || it.dueAt <= now.toInstant() }) {
-                            TaskRow(it, now, open)
+                        item { Hint(taskEmpty ?: "미제출 과제 ${feed.tasks.size}개") }
+                        items(feed.today + feed.upcoming + feed.other) { TaskRow(it, now, open) }
+                        if (feed.unverified.isNotEmpty()) {
+                            item { HorizontalDivider() }
+                            item { Hint("제출 확인 필요 ${feed.unverified.size}개") }
+                            items(feed.unverified) { TaskRow(it, now, open) }
                         }
                     }
                     Panel.CLASSES -> {
@@ -239,7 +254,12 @@ private fun TaskRow(task: LmsAssignment, now: ZonedDateTime, open: (String?) -> 
         }
         Text(task.title, color = TextPrimary, fontWeight = FontWeight.SemiBold)
         if (due != null) Hint((if (today) "" else "${due.toLocalDate()} ") + due.format(clockFormat) + " 마감")
-        if (task.submissionState == SubmissionState.UNKNOWN) Hint("제출 여부 확인 필요")
+        when (task.submissionState) {
+            SubmissionState.PENDING -> Hint("미제출")
+            SubmissionState.MISSING -> Text("제출 누락", color = urgent, fontWeight = FontWeight.Bold)
+            SubmissionState.UNKNOWN -> Hint("제출 여부 확인 필요")
+            SubmissionState.SUBMITTED -> Unit
+        }
         if (today) {
             val hasLink = !task.htmlUrl.isNullOrBlank()
             Button({ open(if (hasLink) task.htmlUrl else LmsConfig.baseUrl) },

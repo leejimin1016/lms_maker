@@ -154,7 +154,7 @@ class CoursemosAdapter(
                 courseName = courseName,
                 title = title,
                 dueAt = dueEpoch?.let { Instant.ofEpochSecond(it) },
-                submissionState = SubmissionState.PENDING,
+                submissionState = SubmissionState.UNKNOWN,
                 htmlUrl = url,
             )
         }

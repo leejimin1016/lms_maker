@@ -100,7 +100,7 @@ class EclassAdapter(
                     courseName = LmsConfig.currentSchool.name,
                     title = text,
                     dueAt = dueInstant,
-                    submissionState = SubmissionState.PENDING,
+                    submissionState = SubmissionState.UNKNOWN,
                     htmlUrl = absoluteUrl(href),
                 )
             }
