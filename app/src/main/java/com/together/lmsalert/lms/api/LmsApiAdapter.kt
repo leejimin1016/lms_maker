@@ -47,6 +47,7 @@ object LmsAdapterFactory {
     )
 
     private val blackboardHosts = setOf(
+        "kulms.korea.ac.kr",
         "lms.korea.ac.kr",
     )
 

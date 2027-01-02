@@ -28,7 +28,7 @@ object LmsConfig {
         SchoolProfile(name = "성균관대학교", baseUrl = "https://canvas.skku.edu/"),
         SchoolProfile(name = "경희대학교", baseUrl = "https://e-campus.khu.ac.kr/"),
         SchoolProfile(name = "중앙대학교", baseUrl = "https://eclass3.cau.ac.kr/"),
-        SchoolProfile(name = "고려대학교", baseUrl = "https://lms.korea.ac.kr/"),
+        SchoolProfile(name = "고려대학교", baseUrl = "https://kulms.korea.ac.kr/"),
         SchoolProfile(name = "연세대학교", baseUrl = "https://ys.learnus.org/"),
         SchoolProfile(name = "서울대학교", baseUrl = "https://myetl.snu.ac.kr/"),
         SchoolProfile(name = "건국대학교", baseUrl = "https://ecampus.konkuk.ac.kr/"),
