@@ -10,7 +10,8 @@ package com.together.lmsalert.lms
 data class SchoolProfile(
     val name: String,
     val baseUrl: String,
-    val loginUrl: String = "${normalizeBaseUrl(baseUrl)}login",
+    val loginUrl: String = if (normalizeBaseUrl(baseUrl).equals("https://sel.jnu.ac.kr/", true))
+        "https://sel.jnu.ac.kr/login.php" else "${normalizeBaseUrl(baseUrl)}login",
 )
 
 /**

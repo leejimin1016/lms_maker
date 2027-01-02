@@ -10,6 +10,7 @@ enum class LmsProvider(val label: String, vararg supported: LmsFeature) {
     COURSEMOS("Coursemos", LmsFeature.ASSIGNMENTS, LmsFeature.NEWS),
     ECLASS("eClass", LmsFeature.ASSIGNMENTS, LmsFeature.NEWS),
     BLACKBOARD("Blackboard", LmsFeature.ASSIGNMENTS, LmsFeature.NEWS),
+    JNU("전남대 웹 연동 (시험 운영)", LmsFeature.ASSIGNMENTS, LmsFeature.NEWS),
     WEB("LMS 웹");
 
     val features = supported.toSet()

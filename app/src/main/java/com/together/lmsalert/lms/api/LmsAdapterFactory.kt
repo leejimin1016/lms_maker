@@ -50,7 +50,6 @@ object LmsAdapterFactory {
         "eclass.dongduk.ac.kr",
         "lms.gnu.ac.kr",
         "clms.dankook.ac.kr",
-        "sel.jnu.ac.kr",
         "dcs-lcms.cnu.ac.kr",
         "e-cyber.catholic.ac.kr",
         "skuniv.koer.kr",
@@ -59,9 +58,11 @@ object LmsAdapterFactory {
     )
 
     fun providerFor(baseUrl: String): LmsProvider {
-        val host = baseUrl.toHttpUrlOrNull()?.host ?: return LmsProvider.WEB
+        val url = baseUrl.toHttpUrlOrNull() ?: return LmsProvider.WEB
+        val host = url.host
         fun matches(hosts: Set<String>) = hosts.any { host == it || host.endsWith(".$it") }
         return when {
+            host == JnuPages.root.host -> if (url == JnuPages.root) LmsProvider.JNU else LmsProvider.WEB
             matches(coursemosHosts) -> LmsProvider.COURSEMOS
             matches(blackboardHosts) -> LmsProvider.BLACKBOARD
             matches(genericWebHosts) -> LmsProvider.ECLASS
@@ -74,7 +75,7 @@ object LmsAdapterFactory {
         LmsProvider.COURSEMOS -> CoursemosAdapter(cookieJar)
         LmsProvider.BLACKBOARD -> BlackboardAdapter(cookieJar)
         LmsProvider.ECLASS -> EclassAdapter(cookieJar)
-        LmsProvider.WEB -> GenericWebLmsAdapter(cookieJar)
+        LmsProvider.JNU, LmsProvider.WEB -> GenericWebLmsAdapter(cookieJar)
         LmsProvider.CANVAS -> LmsApiClient(cookieJar)
     }
 }
