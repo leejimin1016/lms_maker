@@ -46,12 +46,30 @@ object LmsAdapterFactory {
         "coursemos.kr",
     )
 
+    private val genericWebHosts = setOf(
+        "e-campus.khu.ac.kr",
+        "lms.korea.ac.kr",
+        "ecampus.konkuk.ac.kr",
+        "lms.ssu.ac.kr",
+        "eclass.hufs.ac.kr",
+        "cn.hongik.ac.kr",
+        "eclass.sogang.ac.kr",
+        "eclass.seoultech.ac.kr",
+        "lms.sungshin.ac.kr",
+        "slms.sungshin.ac.kr",
+        "klas.kw.ac.kr",
+        "lms.mju.ac.kr",
+        "cyber.swu.ac.kr",
+        "eclass.dongduk.ac.kr",
+        "lms.gnu.ac.kr",
+    )
+
     fun create(cookieJar: WebViewCookieJar): LmsApiAdapter {
         val baseUrl = LmsConfig.currentSchool.baseUrl
-        return if (coursemosHosts.any { baseUrl.contains(it, ignoreCase = true) }) {
-            CoursemosAdapter(cookieJar)
-        } else {
-            LmsApiClient(cookieJar)
+        return when {
+            coursemosHosts.any { baseUrl.contains(it, ignoreCase = true) } -> CoursemosAdapter(cookieJar)
+            genericWebHosts.any { baseUrl.contains(it, ignoreCase = true) } -> GenericWebLmsAdapter(cookieJar)
+            else -> LmsApiClient(cookieJar)
         }
     }
 }
