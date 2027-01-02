@@ -44,6 +44,7 @@ object LmsAdapterFactory {
         "cyber.gachon.ac.kr",
         "lms.kyonggi.ac.kr",
         "slms.sungshin.ac.kr",
+        "cn2.hongik.ac.kr",
         "coursemos.kr",
     )
 
@@ -55,9 +56,7 @@ object LmsAdapterFactory {
     private val genericWebHosts = setOf(
         "e-campus.khu.ac.kr",
         "ecampus.konkuk.ac.kr",
-        "lms.ssu.ac.kr",
         "eclass.hufs.ac.kr",
-        "cn.hongik.ac.kr",
         "eclass.sogang.ac.kr",
         "eclass.seoultech.ac.kr",
         "klas.kw.ac.kr",
