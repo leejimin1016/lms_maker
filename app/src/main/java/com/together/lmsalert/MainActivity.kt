@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
                     var loggedIn by remember { mutableStateOf(false) }
                     var showLogin by remember { mutableStateOf(false) }
                     var fetchResult by remember { mutableStateOf<LmsFetchResult?>(null) }
+                    var syncStatus by remember { mutableStateOf<String?>(null) }
                     var lastSyncedText by remember { mutableStateOf("아직 없음") }
                     var syncInterval by remember { mutableStateOf(container.preferences.syncInterval) }
                     var reminderTimes by remember { mutableStateOf(container.preferences.reminderTimes) }
@@ -47,7 +48,10 @@ class MainActivity : ComponentActivity() {
 
                     val syncNow: () -> Unit = {
                         scope.launch {
+                            if (syncStatus == "동기화 중…") return@launch
+                            syncStatus = "동기화 중…"
                             val result = runCatching { container.apiClient.fetchAll() }.getOrNull()
+                            syncStatus = if (result == null) "동기화 실패 · 연결을 확인하고 다시 시도해 주세요." else null
                             if (result != null) {
                                 fetchResult = result
                                 container.deadlineScheduler.scheduleAll(result.assignments, reminderTimes)
@@ -91,6 +95,7 @@ class MainActivity : ComponentActivity() {
                             loggedIn = loggedIn,
                             fetchResult = fetchResult,
                             lastSyncedText = lastSyncedText,
+                            syncStatus = syncStatus,
                             syncInterval = syncInterval,
                             onSyncIntervalChange = { selected ->
                                 syncInterval = selected

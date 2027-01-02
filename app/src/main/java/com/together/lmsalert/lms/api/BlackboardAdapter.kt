@@ -97,6 +97,7 @@ class BlackboardAdapter(
             userName = user?.name ?: LmsConfig.currentSchool.name,
             courses = courses,
             assignments = emptyList(),
+            assignmentsSupported = false,
             announcements = announcements,
         )
     }

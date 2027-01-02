@@ -93,6 +93,7 @@ import java.util.Locale
 enum class AppTab(val label: String, val icon: ImageVector) {
     HOME("홈", Icons.Filled.Home),
     CALENDAR("캘린더", Icons.Filled.CalendarMonth),
+    TIMETABLE("시간표", Icons.Filled.Schedule),
     SETTINGS("설정", Icons.Filled.Settings),
 }
 
@@ -101,6 +102,7 @@ fun AppScreen(
     loggedIn: Boolean,
     fetchResult: LmsFetchResult?,
     lastSyncedText: String,
+    syncStatus: String?,
     syncInterval: String,
     onSyncIntervalChange: (String) -> Unit,
     reminderTimes: Set<String>,
@@ -146,6 +148,7 @@ fun AppScreen(
                     loggedIn = loggedIn,
                     fetchResult = fetchResult,
                     lastSyncedText = lastSyncedText,
+                    syncStatus = syncStatus,
                     onRefresh = onRefresh,
                     onOpenLogin = onOpenLogin,
                 )
@@ -154,6 +157,18 @@ fun AppScreen(
                     assignments = fetchResult?.assignments.orEmpty(),
                     onAddEvent = onAddPersonalEvent,
                 )
+                AppTab.TIMETABLE -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("시간표", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("수업 시간은 아직 연동되지 않았어요.", color = TextSecondary)
+                    if (!loggedIn) Button(onClick = onOpenLogin) { Text("학교 LMS 로그인") }
+                    fetchResult?.courses.orEmpty().forEach { course ->
+                        Text(course.name, color = TextPrimary)
+                        HorizontalDivider()
+                    }
+                }
                 AppTab.SETTINGS -> SettingsScreen(
                     loggedIn = loggedIn,
                     schoolName = LmsConfig.currentSchool.name,
@@ -166,255 +181,6 @@ fun AppScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun HomeScreen(
-    loggedIn: Boolean,
-    fetchResult: LmsFetchResult?,
-    lastSyncedText: String,
-    onRefresh: () -> Unit,
-    onOpenLogin: () -> Unit,
-) {
-    val assignments = remember(fetchResult) {
-        fetchResult?.assignments.orEmpty().sortedByDescending { it.dueAt }
-    }
-    val announcements = remember(fetchResult) {
-        fetchResult?.announcements.orEmpty().sortedByDescending { it.postedAt }
-    }
-    var showAllAssignmentsSheet by remember { mutableStateOf(false) }
-    var showAllAnnouncementsSheet by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
-    ) {
-        Text("안녕하세요", fontSize = 14.sp, color = TextSecondary)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "오늘의 과제",
-            fontSize = 26.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = TextPrimary,
-        )
-
-        Spacer(Modifier.height(16.dp))
-
-        // 파란색 그라데이션 요약 카드
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.linearGradient(listOf(PrimaryBlue, PrimaryBlueLight)),
-                )
-                .padding(20.dp),
-        ) {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(
-                            text = "마감이 다가오는 과제",
-                            fontSize = 14.sp,
-                            color = Color.White.copy(alpha = 0.88f),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "${assignments.size}개",
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                        )
-                    }
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.22f)),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = "동기화",
-                            tint = Color.White,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(color = Color.White.copy(alpha = 0.28f))
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "마지막 동기화 $lastSyncedText",
-                        fontSize = 13.sp,
-                        color = Color.White.copy(alpha = 0.92f),
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        // 미제출 과제 섹션
-        SectionHeader(title = "미제출 과제", actionText = "더보기", onAction = { showAllAssignmentsSheet = true })
-        Spacer(Modifier.height(10.dp))
-
-        if (assignments.isEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = CardSurface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp, horizontal = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.CheckCircle,
-                        contentDescription = null,
-                        tint = SuccessGreen,
-                        modifier = Modifier.size(36.dp),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = "등록된 과제가 없어요",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = if (loggedIn) {
-                            "${LmsConfig.currentSchool.name} 과제를 불러왔습니다."
-                        } else {
-                            "LMS에 로그인하면 과제가 여기에 표시됩니다."
-                        },
-                        fontSize = 14.sp,
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (!loggedIn) {
-                        Spacer(Modifier.height(12.dp))
-                        TextButton(onClick = onOpenLogin) {
-                            Text(
-                                text = "LMS 로그인",
-                                color = PrimaryBlue,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                assignments.forEach { assignment ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = CardSurface),
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(assignment.courseName, fontSize = 12.sp, color = TextSecondary)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                assignment.title,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                            )
-                            assignment.dueAt?.let {
-                                Spacer(Modifier.height(4.dp))
-                                Text("마감: $it", fontSize = 12.sp, color = PrimaryBlue)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        // 과목 공지 섹션
-        SectionHeader(title = "과목 공지", actionText = "더보기", onAction = { showAllAnnouncementsSheet = true })
-        Spacer(Modifier.height(10.dp))
-
-        if (announcements.isEmpty()) {
-            Text(
-                text = "등록된 공지가 없어요. 아래로 당겨 최신 정보를 가져오세요.",
-                fontSize = 14.sp,
-                color = TextSecondary,
-                lineHeight = 20.sp,
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                announcements.forEach { notice ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = CardSurface),
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(notice.courseName, fontSize = 12.sp, color = TextSecondary)
-                            Spacer(Modifier.height(4.dp))
-                            Text(notice.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (showAllAssignmentsSheet) {
-        AllAssignmentsSheet(
-            assignments = assignments,
-            onDismiss = { showAllAssignmentsSheet = false },
-        )
-    }
-
-    if (showAllAnnouncementsSheet) {
-        AllAnnouncementsSheet(
-            announcements = announcements,
-            onDismiss = { showAllAnnouncementsSheet = false },
-        )
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String, actionText: String, onAction: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = TextPrimary,
-        )
-        Text(
-            text = actionText,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = PrimaryBlue,
-            modifier = Modifier.clickable { onAction() },
-        )
     }
 }
 
