@@ -103,6 +103,9 @@ data class LmsFetchResult(
     // Only these course lists are complete enough to infer deletion by absence.
     val completeCourseIds: Set<Long> = emptySet(),
     val completeCalendar: Boolean = false,
+    val failedCourseIds: Set<Long> = emptySet(),
+    val calendarFailed: Boolean = false,
+    val announcementsFailed: Boolean = false,
 )
 
 data class HomeLecture(

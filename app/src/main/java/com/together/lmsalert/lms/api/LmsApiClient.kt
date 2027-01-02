@@ -15,7 +15,6 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-class LmsAuthException(message: String) : Exception(message)
 class LmsHttpException(val code: Int, message: String) : Exception(message)
 
 /**
@@ -68,10 +67,10 @@ class LmsApiClient(
                 task.closesAt?.isAfter(now) == false || task.opensAt?.isAfter(now) == true
             ) return@map task
             ensureActive()
-            val detail = runCatching {
+            val detail = optionalSection {
                 val path = "api/v1/courses/${course.id}/assignments/${task.id}?include[]=can_submit"
                 json.decodeFromString<CanvasAssignmentDto>(get(path))
-            }.getOrNull() ?: return@map task
+            } ?: return@map task
             dto.copy(
                 canSubmit = detail.canSubmit,
                 locked = detail.locked ?: dto.locked,
@@ -100,20 +99,23 @@ class LmsApiClient(
         val user = fetchCurrentUser()
         val courses = fetchActiveCourses()
         val complete = mutableSetOf<Long>()
+        val failed = mutableSetOf<Long>()
         val assignments = courses.flatMap { course ->
-            runCatching { fetchAssignments(course) }.onSuccess { rows ->
-                // A full first page may have a continuation.
-                if (rows.size < 50) complete.add(course.id)
-            }.getOrDefault(emptyList())
+            val rows = optionalSection { fetchAssignments(course) }
+            if (rows == null) failed.add(course.id)
+            else if (rows.size < 50) complete.add(course.id)
+            rows.orEmpty()
         }
-        val announcements = runCatching { fetchAnnouncements(courses) }.getOrDefault(emptyList())
+        val announcements = optionalSection { fetchAnnouncements(courses) }
         LmsFetchResult(
             userName = user.name,
             accountId = user.id,
             completeCourseIds = complete,
             courses = courses,
             assignments = assignments,
-            announcements = announcements,
+            announcements = announcements.orEmpty(),
+            failedCourseIds = failed,
+            announcementsFailed = announcements == null,
         )
     }
 
@@ -130,6 +132,9 @@ class LmsApiClient(
             }
             if (!response.isSuccessful) {
                 throw LmsHttpException(response.code, "LMS API 오류 (HTTP ${response.code})")
+            }
+            if (response.body?.contentType()?.subtype == "html") {
+                throw LmsAuthException("학교 로그인 페이지로 이동했습니다.")
             }
             return response.body?.string().orEmpty()
         }

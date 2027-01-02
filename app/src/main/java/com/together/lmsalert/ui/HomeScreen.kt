@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.together.lmsalert.AppPreferences
 import com.together.lmsalert.lms.LmsConfig
+import com.together.lmsalert.sync.SyncState
+import com.together.lmsalert.sync.SyncPhase
 import com.together.lmsalert.lms.model.*
 import com.together.lmsalert.ui.theme.*
 import kotlinx.coroutines.delay
@@ -61,12 +64,19 @@ internal fun rememberDeadlineClock(tasks: List<LmsAssignment>): ZonedDateTime {
 @Composable
 internal fun HomeScreen(
     loggedIn: Boolean,
-    fetchResult: LmsFetchResult?,
-    lastSyncedText: String,
-    syncStatus: String?,
+    syncState: SyncState,
     onRefresh: () -> Unit,
     onOpenLogin: () -> Unit,
 ) {
+    val fetchResult = syncState.data
+    val refreshing = syncState.phase == SyncPhase.RUNNING
+    val expired = syncState.phase == SyncPhase.EXPIRED
+    val partial = syncState.phase == SyncPhase.PARTIAL
+    var showFailure by remember(syncState.phase) {
+        mutableStateOf(expired || syncState.phase == SyncPhase.FAILED)
+    }
+    val lastSuccess = syncState.lastSuccess?.atZone(ZoneId.systemDefault())
+        ?.format(DateTimeFormatter.ofPattern("MM.dd HH:mm")) ?: "아직 없음"
     val now = rememberDeadlineClock(fetchResult?.assignments.orEmpty())
     val context = LocalContext.current
     val preferences = remember { AppPreferences(context) }
@@ -109,10 +119,17 @@ internal fun HomeScreen(
         prefs.edit().putStringSet(account, read).apply()
         detail = n
     }
-    val noData = if (!loggedIn) "로그인 후 확인할 수 있어요." else syncStatus ?: "조회 결과가 없어요."
+    val noData = if (!loggedIn) "로그인 후 확인할 수 있어요." else syncState.message ?: "조회 결과가 없어요."
+    val newsEmpty = when {
+        fetchResult == null -> noData
+        fetchResult.announcementsFailed -> "공지 조회 실패 · 다시 시도해 주세요."
+        else -> null
+    }
     val taskEmpty = when {
         fetchResult == null -> noData
         !fetchResult.assignmentsSupported -> "이 학교는 과제 조회를 지원하지 않아요."
+        fetchResult.calendarFailed || fetchResult.failedCourseIds.isNotEmpty() ->
+            "일부 과제 정보를 확인할 수 없어요."
         else -> null
     }
     val lectureEmpty = when {
@@ -120,74 +137,89 @@ internal fun HomeScreen(
         feed.lectures == null -> "강의 진도 연동을 지원하지 않아요."
         else -> "미시청 강의가 없어요."
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (user.isEmpty()) "안녕하세요 👋" else "안녕하세요, ${user}님 👋",
-                    fontWeight = FontWeight.Bold, fontSize = 22.sp, color = TextPrimary)
-                Hint("오늘도 화이팅하세요!")
-            }
-            IconButton({ panel = Panel.ALERTS }) {
-                Icon(Icons.Filled.Notifications, "알림", tint = PrimaryBlue)
-            }
-        }
-        CoursePicker(catalog.options, filter, changeFilter)
-        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF204AC5), PrimaryBlue)),
-            RoundedCornerShape(22.dp)).padding(vertical = 18.dp)) {
-            val counts = listOf(
-                Triple("미제출 과제", if (taskEmpty == null) feed.tasks.size else null, Panel.TASKS),
-                Triple("미시청 강의", feed.lectures?.size, Panel.CLASSES),
-                Triple("새 공지", fetchResult?.let { unread.size }, Panel.NEWS)
-            )
-            counts.forEach { (label, count, target) ->
-                Column(Modifier.weight(1f).clickable { panel = target }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(label, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center)
-                    Text(count?.let { "${it}개" } ?: "—", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = if (expired || !loggedIn) onOpenLogin else onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (user.isEmpty()) "안녕하세요 👋" else "안녕하세요, ${user}님 👋",
+                        fontWeight = FontWeight.Bold, fontSize = 22.sp, color = TextPrimary)
+                    Hint("오늘도 화이팅하세요!")
+                }
+                IconButton({ panel = Panel.ALERTS }) {
+                    Icon(Icons.Filled.Notifications, "알림", tint = PrimaryBlue)
                 }
             }
-        }
-        if (!loggedIn) Button(onOpenLogin, Modifier.fillMaxWidth()) { Text("학교 LMS 로그인") }
-        else Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Hint("마지막 동기화 $lastSyncedText")
-                syncStatus?.let { Hint(it) }
-            }
-            IconButton(onRefresh) { Icon(Icons.Filled.Refresh, "새로고침", tint = PrimaryBlue) }
-        }
-        Block("🔥 오늘 마감") {
-            if (feed.tasks.today.isEmpty()) Hint(taskEmpty ?: "오늘 마감할 과제가 없어요.")
-            feed.tasks.today.forEach { task -> TaskRow(task, now, openAssignment, true) }
-        }
-        if (feed.tasks.available.isNotEmpty()) {
-            Block("기한 후 제출 가능", { panel = Panel.TASKS }) {
-                feed.tasks.available.take(3).forEach { TaskRow(it, now, openAssignment) }
-            }
-        }
-        Block("📚 다가오는 과제", { panel = Panel.TASKS }) {
-            if (feed.tasks.upcoming.isEmpty()) Hint(taskEmpty ?: "예정된 과제가 없어요.")
-            feed.tasks.preview.forEach { TaskRow(it, now, openAssignment) }
-            feed.tasks.secondary.forEach { (label, rows) ->
-                if (rows.isNotEmpty()) TextButton({ panel = Panel.TASKS }) {
-                    Text("$label ${rows.size}개 보기")
+            CoursePicker(catalog.options, filter, changeFilter)
+            Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF204AC5), PrimaryBlue)),
+                RoundedCornerShape(22.dp)).padding(vertical = 18.dp)) {
+                val counts = listOf(
+                    Triple("미제출 과제", if (taskEmpty == null) feed.tasks.size else null, Panel.TASKS),
+                    Triple("미시청 강의", feed.lectures?.size, Panel.CLASSES),
+                    Triple("새 공지", if (newsEmpty == null) unread.size else null, Panel.NEWS)
+                )
+                counts.forEach { (label, count, target) ->
+                    Column(Modifier.weight(1f).clickable { panel = target }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(label, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center)
+                        Text(count?.let { "${it}개" } ?: "—", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
-        }
-        if (feed.unverified.size > 0) {
-            Block("제출 확인 필요 ${feed.unverified.size}개", { panel = Panel.TASKS }) {
-                Hint("학교에서 제출 상태를 제공하지 않아 미제출 건수에서 제외했어요.")
-                feed.unverified.ordered.take(3).forEach { TaskRow(it, now, openAssignment) }
+            if (!loggedIn) Button(onOpenLogin, Modifier.fillMaxWidth()) { Text("학교 LMS 로그인") }
+            else Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Hint("마지막 전체 동기화 $lastSuccess")
+                    if (partial) {
+                        TextButton(onClick = { showFailure = true }) { Text("일부 갱신 실패 · 상세 보기") }
+                    } else syncState.message?.let { Hint(it) }
+                    if (refreshing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                when (syncState.phase) {
+                    SyncPhase.EXPIRED -> TextButton(onOpenLogin) { Text("재로그인") }
+                    SyncPhase.FAILED, SyncPhase.PARTIAL -> TextButton(onRefresh) { Text("재시도") }
+                    else -> IconButton(onRefresh, enabled = !refreshing) {
+                        Icon(Icons.Filled.Refresh, "새로고침", tint = PrimaryBlue)
+                    }
+                }
             }
+            Block("🔥 오늘 마감") {
+                if (feed.tasks.today.isEmpty()) Hint(taskEmpty ?: "오늘 마감할 과제가 없어요.")
+                feed.tasks.today.forEach { task -> TaskRow(task, now, openAssignment, true) }
+            }
+            if (feed.tasks.available.isNotEmpty()) {
+                Block("기한 후 제출 가능", { panel = Panel.TASKS }) {
+                    feed.tasks.available.take(3).forEach { TaskRow(it, now, openAssignment) }
+                }
+            }
+            Block("📚 다가오는 과제", { panel = Panel.TASKS }) {
+                if (feed.tasks.upcoming.isEmpty()) Hint(taskEmpty ?: "예정된 과제가 없어요.")
+                feed.tasks.preview.forEach { TaskRow(it, now, openAssignment) }
+                feed.tasks.secondary.forEach { (label, rows) ->
+                    if (rows.isNotEmpty()) TextButton({ panel = Panel.TASKS }) {
+                        Text("$label ${rows.size}개 보기")
+                    }
+                }
+            }
+            if (feed.unverified.size > 0) {
+                Block("제출 확인 필요 ${feed.unverified.size}개", { panel = Panel.TASKS }) {
+                    Hint("학교에서 제출 상태를 제공하지 않아 미제출 건수에서 제외했어요.")
+                    feed.unverified.ordered.take(3).forEach { TaskRow(it, now, openAssignment) }
+                }
+            }
+            Block("🎬 미시청 온라인 강의", { panel = Panel.CLASSES }) {
+                if (feed.lectures.isNullOrEmpty()) Hint(lectureEmpty)
+                feed.lectures.orEmpty().take(2).forEach { LectureRow(it, open) }
+            }
+            Block("📢 새로운 공지", { panel = Panel.NEWS }) {
+                if (unread.isEmpty()) Hint(newsEmpty ?: "새 공지가 없어요.")
+                unread.take(3).forEach { NewsRow(it, true, showNews) }
+            }
+            Spacer(Modifier.height(12.dp))
         }
-        Block("🎬 미시청 온라인 강의", { panel = Panel.CLASSES }) {
-            if (feed.lectures.isNullOrEmpty()) Hint(lectureEmpty)
-            feed.lectures.orEmpty().take(2).forEach { LectureRow(it, open) }
-        }
-        Block("📢 새로운 공지", { panel = Panel.NEWS }) {
-            if (unread.isEmpty()) Hint(if (fetchResult == null) noData else "새 공지가 없어요.")
-            unread.take(3).forEach { NewsRow(it, true, showNews) }
-        }
-        Spacer(Modifier.height(12.dp))
     }
     panel?.let { selected ->
         ModalBottomSheet(onDismissRequest = { panel = null }) {
@@ -210,7 +242,7 @@ internal fun HomeScreen(
                         items(feed.lectures.orEmpty()) { LectureRow(it, open) }
                     }
                     Panel.NEWS -> {
-                        if (feed.news.isEmpty()) item { Hint(if (fetchResult == null) noData else "공지가 없어요.") }
+                        if (feed.news.isEmpty()) item { Hint(newsEmpty ?: "공지가 없어요.") }
                         items(feed.news) { NewsRow(it, key(it) !in read, showNews) }
                     }
                     Panel.ALERTS -> {
@@ -227,6 +259,36 @@ internal fun HomeScreen(
     }
     detail?.let { n ->
         NoticeDetail(n, onOpenLink = open, onDismiss = { detail = null })
+    }
+    if (loggedIn && showFailure && detail == null && panel == null) {
+        AlertDialog(
+            onDismissRequest = { showFailure = false },
+            containerColor = CardSurface,
+            title = {
+                val title = when {
+                    expired -> "로그인 만료"
+                    partial -> "일부 갱신 실패"
+                    else -> "갱신 실패"
+                }
+                Text(title, color = TextPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(syncState.message.orEmpty(), color = TextPrimary)
+                    if (syncState.lastSuccess != null) Hint("마지막 전체 동기화 $lastSuccess")
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showFailure = false
+                    if (expired) onOpenLogin() else onRefresh()
+                }, colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)) {
+                    Text(if (expired) "재로그인" else "재시도")
+                }
+            },
+            dismissButton = { TextButton({ showFailure = false }) { Text("닫기") } },
+        )
     }
 }
 

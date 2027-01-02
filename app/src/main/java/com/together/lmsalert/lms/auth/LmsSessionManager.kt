@@ -17,6 +17,13 @@ class LmsSessionManager(
     /**
      * 저장된 쿠키를 복원하고 현재 학교 LMS 세션이 유효한지 반환한다.
      */
+    fun restoreSession(): Boolean {
+        val base = LmsConfig.baseUrl
+        if (base.isBlank() || cookieStore.getCookieHeader(base).isNullOrBlank()) return false
+        cookieStore.restoreToWebView(base)
+        return true
+    }
+
     suspend fun isLoggedIn(): Boolean {
         val baseUrl = LmsConfig.baseUrl
         if (baseUrl.isBlank()) return false

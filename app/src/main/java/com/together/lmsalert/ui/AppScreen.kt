@@ -74,8 +74,9 @@ import androidx.compose.ui.unit.sp
 import com.together.lmsalert.AssignmentActivity
 import com.together.lmsalert.calendar.PersonalEvent
 import com.together.lmsalert.lms.LmsConfig
+import com.together.lmsalert.sync.SyncState
+import com.together.lmsalert.sync.SyncPhase
 import com.together.lmsalert.lms.model.LmsAssignment
-import com.together.lmsalert.lms.model.LmsFetchResult
 import com.together.lmsalert.ui.theme.AppBackground
 import com.together.lmsalert.ui.theme.CardSurface
 import com.together.lmsalert.ui.theme.NavIndicator
@@ -101,9 +102,7 @@ enum class AppTab(val label: String, val icon: ImageVector) {
 @Composable
 fun AppScreen(
     loggedIn: Boolean,
-    fetchResult: LmsFetchResult?,
-    lastSyncedText: String,
-    syncStatus: String?,
+    syncState: SyncState,
     syncInterval: String,
     onSyncIntervalChange: (String) -> Unit,
     reminderTimes: Set<String>,
@@ -114,6 +113,7 @@ fun AppScreen(
     onOpenLogin: () -> Unit,
     onLogout: () -> Unit,
 ) {
+    val fetchResult = syncState.data
     var activeTab by remember { mutableStateOf(AppTab.HOME) }
 
     Scaffold(
@@ -147,9 +147,7 @@ fun AppScreen(
             when (activeTab) {
                 AppTab.HOME -> HomeScreen(
                     loggedIn = loggedIn,
-                    fetchResult = fetchResult,
-                    lastSyncedText = lastSyncedText,
-                    syncStatus = syncStatus,
+                    syncState = syncState,
                     onRefresh = onRefresh,
                     onOpenLogin = onOpenLogin,
                 )
@@ -171,7 +169,7 @@ fun AppScreen(
                     }
                 }
                 AppTab.SETTINGS -> SettingsScreen(
-                    loggedIn = loggedIn,
+                    loggedIn = loggedIn && syncState.phase != SyncPhase.EXPIRED,
                     schoolName = LmsConfig.currentSchool.name,
                     syncInterval = syncInterval,
                     onSyncIntervalChange = onSyncIntervalChange,

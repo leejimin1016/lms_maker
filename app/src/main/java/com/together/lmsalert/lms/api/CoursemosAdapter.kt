@@ -60,10 +60,10 @@ class CoursemosAdapter(
         CanvasUserDto(id = 0L, name = LmsConfig.currentSchool.name)
 
     override suspend fun fetchActiveCourses(): List<LmsCourse> = withContext(Dispatchers.IO) {
-        val sesskey = fetchSesskey() ?: return@withContext emptyList()
+        val sesskey = fetchSesskey() ?: error("LMS 응답을 확인할 수 없습니다.")
         val payload = """[{"index":0,"methodname":"core_course_get_enrolled_courses_by_timeline_classification","args":{"offset":0,"limit":50,"classification":"all"}}]"""
-        val data = callAjax(sesskey, payload) ?: return@withContext emptyList()
-        val courses = data["courses"] as? JsonArray ?: return@withContext emptyList()
+        val data = callAjax(sesskey, payload) ?: error("LMS 응답을 확인할 수 없습니다.")
+        val courses = data["courses"] as? JsonArray ?: error("LMS 응답을 확인할 수 없습니다.")
         courses.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
             val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
@@ -80,11 +80,11 @@ class CoursemosAdapter(
     override suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> =
         withContext(Dispatchers.IO) {
             if (courses.isEmpty()) return@withContext emptyList()
-            val sesskey = fetchSesskey() ?: return@withContext emptyList()
+            val sesskey = fetchSesskey() ?: error("LMS 응답을 확인할 수 없습니다.")
             val results = mutableListOf<LmsAnnouncement>()
             courses.take(15).forEach { course ->
                 val payload = """[{"index":0,"methodname":"mod_forum_get_forums_by_courses","args":{"courseids":[${course.id}]}}]"""
-                val forums = callAjaxArray(sesskey, payload) ?: return@forEach
+                val forums = callAjaxArray(sesskey, payload) ?: error("공지 게시판 조회 실패")
                 val noticeForum = forums.mapNotNull { it as? JsonObject }.firstOrNull { obj ->
                     val type = obj["type"]?.jsonPrimitive?.contentOrNull
                     val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -92,8 +92,8 @@ class CoursemosAdapter(
                 } ?: return@forEach
                 val forumId = noticeForum["id"]?.jsonPrimitive?.longOrNull ?: return@forEach
                 val discPayload = """[{"index":0,"methodname":"mod_forum_get_forum_discussions","args":{"forumid":$forumId,"perpage":10}}]"""
-                val discData = callAjax(sesskey, discPayload) ?: return@forEach
-                val discussions = discData["discussions"] as? JsonArray ?: return@forEach
+                val discData = callAjax(sesskey, discPayload) ?: error("공지 조회 실패")
+                val discussions = discData["discussions"] as? JsonArray ?: error("공지 목록 누락")
                 discussions.forEach { elem ->
                     val obj = elem as? JsonObject ?: return@forEach
                     val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@forEach
@@ -123,15 +123,17 @@ class CoursemosAdapter(
         }
 
     override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
-        val courses = runCatching { fetchActiveCourses() }.getOrDefault(emptyList())
-        val calendar = runCatching { fetchCalendarEvents(courses) }.getOrNull()
-        val announcements = runCatching { fetchAnnouncements(courses) }.getOrDefault(emptyList())
+        val courses = fetchActiveCourses()
+        val calendar = optionalSection { fetchCalendarEvents(courses) }
+        val announcements = optionalSection { fetchAnnouncements(courses) }
         LmsFetchResult(
             userName = LmsConfig.currentSchool.name,
             courses = courses,
             assignments = calendar.orEmpty(),
+            calendarFailed = calendar == null,
             completeCalendar = calendar != null && calendar.size < 50,
-            announcements = announcements,
+            announcements = announcements.orEmpty(),
+            announcementsFailed = announcements == null,
         )
     }
 
@@ -174,13 +176,14 @@ class CoursemosAdapter(
         val base = LmsConfig.baseUrl
         if (base.isBlank()) return null
         val request = Request.Builder().url("${base}my/").get().build()
-        return runCatching {
+        return optionalSection {
             client.newCall(request).execute().use { response ->
+                if (response.code == 401 || response.code == 302) throw LmsAuthException("로그인이 필요합니다.")
                 if (!response.isSuccessful) return@use null
                 val html = response.body?.string().orEmpty()
                 SESSKEY_REGEX.find(html)?.groupValues?.getOrNull(1)
             }
-        }.getOrNull()
+        }
     }
 
     private fun callAjax(sesskey: String, payload: String): JsonObject? {
@@ -189,8 +192,9 @@ class CoursemosAdapter(
             .url("${base}lib/ajax/service.php?sesskey=$sesskey")
             .post(payload.toRequestBody(jsonMediaType))
             .build()
-        return runCatching {
+        return optionalSection {
             client.newCall(request).execute().use { response ->
+                if (response.code == 401 || response.code == 302) throw LmsAuthException("로그인이 필요합니다.")
                 if (!response.isSuccessful) return@use null
                 val raw = response.body?.string().orEmpty()
                 val arr = json.parseToJsonElement(raw).jsonArray
@@ -199,7 +203,7 @@ class CoursemosAdapter(
                 if (error == "true") return@use null
                 first["data"]?.jsonObject
             }
-        }.getOrNull()
+        }
     }
 
     private fun callAjaxArray(sesskey: String, payload: String): JsonArray? {
@@ -208,8 +212,9 @@ class CoursemosAdapter(
             .url("${base}lib/ajax/service.php?sesskey=$sesskey")
             .post(payload.toRequestBody(jsonMediaType))
             .build()
-        return runCatching {
+        return optionalSection {
             client.newCall(request).execute().use { response ->
+                if (response.code == 401 || response.code == 302) throw LmsAuthException("로그인이 필요합니다.")
                 if (!response.isSuccessful) return@use null
                 val raw = response.body?.string().orEmpty()
                 val arr = json.parseToJsonElement(raw).jsonArray
@@ -218,7 +223,7 @@ class CoursemosAdapter(
                 if (error == "true") return@use null
                 first["data"]?.jsonArray
             }
-        }.getOrNull()
+        }
     }
 
     companion object {

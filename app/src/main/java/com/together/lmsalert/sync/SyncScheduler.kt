@@ -40,14 +40,10 @@ class LmsSyncWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? LmsAlertApp ?: return Result.failure()
         val container = app.container
-        if (!container.sessionManager.isLoggedIn()) {
-            return Result.success()
-        }
-        return runCatching {
-            container.deadlineScheduler.sync { container.apiClient.fetchAll() }
-            Result.success()
-        }.getOrElse {
-            Result.retry()
+        if (!container.sessionManager.restoreSession()) return Result.success()
+        return when (container.refresh()) {
+            SyncPhase.FAILED, SyncPhase.PARTIAL -> Result.retry()
+            else -> Result.success()
         }
     }
 }

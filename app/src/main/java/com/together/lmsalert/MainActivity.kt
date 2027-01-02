@@ -21,11 +21,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.together.lmsalert.lms.auth.LmsLoginScreen
-import com.together.lmsalert.lms.model.LmsFetchResult
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.together.lmsalert.ui.AppScreen
 import kotlinx.coroutines.launch
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,27 +37,12 @@ class MainActivity : ComponentActivity() {
                     val scope = rememberCoroutineScope()
                     var loggedIn by remember { mutableStateOf(false) }
                     var showLogin by remember { mutableStateOf(false) }
-                    var fetchResult by remember { mutableStateOf<LmsFetchResult?>(null) }
-                    var syncStatus by remember { mutableStateOf<String?>(null) }
-                    var lastSyncedText by remember { mutableStateOf("아직 없음") }
+                    val syncState by container.sync.state.collectAsStateWithLifecycle()
                     var syncInterval by remember { mutableStateOf(container.preferences.syncInterval) }
                     var reminderTimes by remember { mutableStateOf(container.preferences.reminderTimes) }
                     var personalEvents by remember { mutableStateOf(container.personalEventStore.loadAll()) }
 
-                    val syncNow: () -> Unit = {
-                        scope.launch {
-                            if (syncStatus == "동기화 중…") return@launch
-                            syncStatus = "동기화 중…"
-                            val result = runCatching {
-                                container.deadlineScheduler.sync { container.apiClient.fetchAll() }
-                            }.getOrNull()
-                            syncStatus = if (result == null) "동기화 실패 · 연결을 확인하고 다시 시도해 주세요." else null
-                            if (result != null && loggedIn) {
-                                fetchResult = result
-                                lastSyncedText = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-                            }
-                        }
-                    }
+                    val syncNow: () -> Unit = { scope.launch { container.refresh() } }
 
                     val permissionLauncher = rememberLauncherForActivityResult(
                         contract = ActivityResultContracts.RequestPermission(),
@@ -74,7 +57,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
-                        loggedIn = container.sessionManager.isLoggedIn()
+                        loggedIn = container.sessionManager.restoreSession()
                         if (loggedIn) {
                             syncNow()
                         }
@@ -86,6 +69,7 @@ class MainActivity : ComponentActivity() {
                             preferences = container.preferences,
                             sessionManager = container.sessionManager,
                             onLoginSuccess = {
+                                container.sync.reset()
                                 loggedIn = true
                                 showLogin = false
                                 syncNow()
@@ -94,9 +78,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         AppScreen(
                             loggedIn = loggedIn,
-                            fetchResult = fetchResult,
-                            lastSyncedText = lastSyncedText,
-                            syncStatus = syncStatus,
+                            syncState = syncState,
                             syncInterval = syncInterval,
                             onSyncIntervalChange = { selected ->
                                 syncInterval = selected
@@ -109,7 +91,9 @@ class MainActivity : ComponentActivity() {
                                 container.preferences.reminderTimes = selected
                                 scope.launch {
                                     runCatching { container.deadlineScheduler.settingsChanged() }
-                                        .onFailure { syncStatus = "알림 변경 실패 · 다시 동기화해 주세요." }
+                                        .onFailure {
+                                            android.widget.Toast.makeText(this@MainActivity, "알림 변경 실패 · 다시 동기화해 주세요.", android.widget.Toast.LENGTH_LONG).show()
+                                        }
                                 }
                             },
                             personalEvents = personalEvents,
@@ -123,8 +107,6 @@ class MainActivity : ComponentActivity() {
                                 scope.launch {
                                     container.sessionManager.logout()
                                     loggedIn = false
-                                    fetchResult = null
-                                    lastSyncedText = "아직 없음"
                                 }
                             },
                         )

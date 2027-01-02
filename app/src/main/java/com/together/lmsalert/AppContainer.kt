@@ -22,7 +22,14 @@ class AppContainer(context: Context) {
     val apiClient: LmsApiAdapter
         get() = LmsAdapterFactory.create(cookieJar)
     val deadlineScheduler = DeadlineScheduler(context)
+    val sync = com.together.lmsalert.sync.SyncCoordinator()
+
+    suspend fun refresh() = sync.refresh {
+        deadlineScheduler.sync { apiClient.fetchAll() }
+    }
+
     val sessionManager = LmsSessionManager(cookieStore, {
+        sync.reset()
         preferences.clearSessionCourses()
         deadlineScheduler.clear()
     }) { apiClient }

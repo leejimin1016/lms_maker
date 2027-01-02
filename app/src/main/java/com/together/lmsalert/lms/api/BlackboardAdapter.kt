@@ -45,8 +45,8 @@ class BlackboardAdapter(
     }
 
     override suspend fun fetchCurrentUser(): CanvasUserDto = withContext(Dispatchers.IO) {
-        val obj = getJsonObject("learn/api/public/v1/users/me")
-        val name = obj?.get("name")?.jsonObject?.let { n ->
+        val obj = getJsonObject("learn/api/public/v1/users/me") ?: error("사용자 조회 실패")
+        val name = obj.get("name")?.jsonObject?.let { n ->
             val given = n["given"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val family = n["family"]?.jsonPrimitive?.contentOrNull.orEmpty()
             "$family$given".ifBlank { null }
@@ -55,8 +55,8 @@ class BlackboardAdapter(
     }
 
     override suspend fun fetchActiveCourses(): List<LmsCourse> = withContext(Dispatchers.IO) {
-        val obj = getJsonObject("learn/api/public/v1/users/me/courses?limit=50") ?: return@withContext emptyList()
-        val results = obj["results"]?.jsonArray ?: return@withContext emptyList()
+        val obj = getJsonObject("learn/api/public/v1/users/me/courses?limit=50") ?: error("LMS 응답을 확인할 수 없습니다.")
+        val results = obj["results"]?.jsonArray ?: error("LMS 응답을 확인할 수 없습니다.")
         results.mapNotNull { elem ->
             val courseIdStr = elem.jsonObject["courseId"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             val detail = getJsonObject("learn/api/public/v1/courses/$courseIdStr")
@@ -70,8 +70,8 @@ class BlackboardAdapter(
 
     override suspend fun fetchAnnouncements(courses: List<LmsCourse>): List<LmsAnnouncement> =
         withContext(Dispatchers.IO) {
-            val obj = getJsonObject("learn/api/public/v1/announcements?limit=30") ?: return@withContext emptyList()
-            val results = obj["results"]?.jsonArray ?: return@withContext emptyList()
+            val obj = getJsonObject("learn/api/public/v1/announcements?limit=30") ?: error("LMS 응답을 확인할 수 없습니다.")
+            val results = obj["results"]?.jsonArray ?: error("LMS 응답을 확인할 수 없습니다.")
             results.mapNotNull { elem ->
                 val item = elem.jsonObject
                 val idStr = item["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
@@ -90,15 +90,16 @@ class BlackboardAdapter(
         }
 
     override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
-        val user = runCatching { fetchCurrentUser() }.getOrNull()
-        val courses = runCatching { fetchActiveCourses() }.getOrDefault(emptyList())
-        val announcements = runCatching { fetchAnnouncements(courses) }.getOrDefault(emptyList())
+        val user = fetchCurrentUser()
+        val courses = fetchActiveCourses()
+        val announcements = optionalSection { fetchAnnouncements(courses) }
         LmsFetchResult(
-            userName = user?.name ?: LmsConfig.currentSchool.name,
+            userName = user.name ?: LmsConfig.currentSchool.name,
             courses = courses,
             assignments = emptyList(),
             assignmentsSupported = false,
-            announcements = announcements,
+            announcements = announcements.orEmpty(),
+            announcementsFailed = announcements == null,
         )
     }
 
@@ -106,12 +107,13 @@ class BlackboardAdapter(
         val base = LmsConfig.baseUrl
         if (base.isBlank()) return null
         val request = Request.Builder().url("$base$path").get().build()
-        return runCatching {
+        return optionalSection {
             client.newCall(request).execute().use { response ->
+                if (response.code == 401 || response.code == 302) throw LmsAuthException("로그인이 필요합니다.")
                 if (!response.isSuccessful) return@use null
                 val raw = response.body?.string().orEmpty()
                 json.parseToJsonElement(raw).jsonObject
             }
-        }.getOrNull()
+        }
     }
 }

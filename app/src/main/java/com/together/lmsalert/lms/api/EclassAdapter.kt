@@ -32,7 +32,11 @@ class EclassAdapter(
         .build()
 
     override suspend fun isSessionValid(): Boolean = withContext(Dispatchers.IO) {
-        val html = fetchHtml(LmsConfig.baseUrl) ?: return@withContext false
+        val html = try {
+            fetchHtml(LmsConfig.baseUrl) ?: return@withContext false
+        } catch (_: LmsAuthException) {
+            return@withContext false
+        }
         html.isNotBlank() && !html.contains("login.do", ignoreCase = true)
     }
 
@@ -62,7 +66,8 @@ class EclassAdapter(
 
     override suspend fun fetchAll(): LmsFetchResult = withContext(Dispatchers.IO) {
         val html = fetchHtml(LmsConfig.baseUrl)
-        if (html.isNullOrBlank() || html.contains("login.do", ignoreCase = true)) {
+        check(!html.isNullOrBlank()) { "학교 LMS 응답 없음" }
+        if (html.contains("login.do", ignoreCase = true)) {
             throw LmsAuthException("과제 페이지를 확인할 수 없습니다.")
         }
         val courses = parseCourses(html)
@@ -156,12 +161,15 @@ class EclassAdapter(
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
             .get()
             .build()
-        return runCatching {
+        return optionalSection {
             client.newCall(request).execute().use { response ->
+                if (response.code == 401 || response.request.url.encodedPath.endsWith("/login.do", true)) {
+                    throw LmsAuthException("로그인이 필요합니다.")
+                }
                 if (!response.isSuccessful) return@use null
                 response.body?.string()
             }
-        }.getOrNull()
+        }
     }
 
     private fun absoluteUrl(href: String): String =
