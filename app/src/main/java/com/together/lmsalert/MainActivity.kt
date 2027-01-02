@@ -1,6 +1,9 @@
 package com.together.lmsalert
 
 import android.Manifest
+import android.content.Intent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -26,8 +29,26 @@ import com.together.lmsalert.lms.auth.LmsLoginScreen
 import com.together.lmsalert.ui.AppScreen
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val NOTICE_TOKEN = "notice_token"
+    }
+
+    private var pendingNotice by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pendingNotice = intent.getStringExtra(NOTICE_TOKEN)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(NOTICE_TOKEN, pendingNotice)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingNotice = if (savedInstanceState == null) intent.getStringExtra(NOTICE_TOKEN)
+            else savedInstanceState.getString(NOTICE_TOKEN)
         val container = (application as LmsAlertApp).container
         val model = ViewModelProvider(this, viewModelFactory {
             initializer { MainViewModel(container.repository, container) }
@@ -61,6 +82,8 @@ class MainActivity : ComponentActivity() {
                         AppScreen(
                             loggedIn = state.loggedIn,
                             syncState = state.sync,
+                            pendingNotice = pendingNotice,
+                            onNoticeHandled = { pendingNotice = null },
                             syncInterval = state.syncInterval,
                             onSyncIntervalChange = model::setInterval,
                             reminderTimes = state.reminderTimes,

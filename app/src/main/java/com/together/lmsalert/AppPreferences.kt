@@ -40,6 +40,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_SYNC_INTERVAL, "1시간") ?: "1시간"
         set(value) = prefs.edit().putString(KEY_SYNC_INTERVAL, value).apply()
 
+    var noticeAlertsEnabled: Boolean
+        get() = prefs.getBoolean("notice_alerts", true)
+        set(value) = prefs.edit().putBoolean("notice_alerts", value).apply()
+
     var reminderTimes: Set<String>
         get() = prefs.getStringSet(KEY_REMINDER_TIMES, setOf("1일 전"))?.toSet() ?: setOf("1일 전")
         set(value) = prefs.edit().putStringSet(KEY_REMINDER_TIMES, value).apply()

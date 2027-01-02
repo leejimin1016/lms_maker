@@ -43,6 +43,8 @@ class AppContainer(context: Context) : MainActions {
         snapshots = database.snapshots(),
         sessionId = cookieStore::sessionId,
         fetch = { apiClient.fetchAll() },
+        noticeAlertsEnabled = { preferences.noticeAlertsEnabled },
+        notifyNotice = { LmsNotifier.notifyNotice(context, it) },
         notifyChanges = { LmsNotifier.notifyChanges(context, it) },
         updateDeadlines = deadlineScheduler::applySnapshot,
         clearDeadlines = deadlineScheduler::clear,

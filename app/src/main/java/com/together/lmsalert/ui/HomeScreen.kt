@@ -28,6 +28,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.together.lmsalert.AppPreferences
+import com.together.lmsalert.LmsAlertApp
+import com.together.lmsalert.sync.noticeToken
 import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.api.LmsAdapterFactory
 import com.together.lmsalert.sync.SyncState
@@ -66,6 +68,8 @@ internal fun rememberDeadlineClock(tasks: List<LmsAssignment>): ZonedDateTime {
 internal fun HomeScreen(
     loggedIn: Boolean,
     syncState: SyncState,
+    pendingNotice: String?,
+    onNoticeHandled: () -> Unit,
     onToggleCompletion: (LmsAssignment) -> Unit,
     onRefresh: () -> Unit,
     onOpenLogin: () -> Unit,
@@ -120,6 +124,25 @@ internal fun HomeScreen(
         read = read + key(n)
         prefs.edit().putStringSet(account, read).apply()
         detail = n
+    }
+    LaunchedEffect(pendingNotice, fetchResult, syncState.phase, loggedIn) {
+        val target = pendingNotice ?: return@LaunchedEffect
+        if (loggedIn && (syncState.phase == SyncPhase.IDLE || refreshing) && fetchResult == null) {
+            return@LaunchedEffect
+        }
+        val match = fetchResult?.let { result ->
+            val session = (context.applicationContext as LmsAlertApp).container.cookieStore.sessionId()
+            result.announcements.firstOrNull { noticeToken(LmsConfig.baseUrl, session, result, it) == target }
+        }
+        if (loggedIn && match != null) {
+            panel = null
+            showNews(match)
+        } else if (loggedIn && refreshing) {
+            return@LaunchedEffect
+        } else {
+            Toast.makeText(context, "현재 계정에서 이 공지를 찾을 수 없어요.", Toast.LENGTH_LONG).show()
+        }
+        onNoticeHandled()
     }
     val noData = if (!loggedIn) "로그인 후 확인할 수 있어요." else syncState.message ?: "조회 결과가 없어요."
     val provider = fetchResult?.provider ?: LmsAdapterFactory.providerFor(LmsConfig.baseUrl)

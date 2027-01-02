@@ -22,6 +22,8 @@ class LmsRepository(
     private val snapshots: SnapshotDao? = null,
     private val sessionId: () -> String = { "" },
     private val notifyChanges: (List<AssignmentChange>) -> Unit = {},
+    private val noticeAlertsEnabled: () -> Boolean = { true },
+    private val notifyNotice: (NoticeAlert) -> Unit = {},
 ) {
     private val lock = Mutex()
     private val current = MutableStateFlow(SyncState())
@@ -145,7 +147,8 @@ class LmsRepository(
                 }
                 val accepted = previous.accept(fresh, Instant.now())
                 val comparison = AssignmentChangeDetector.compare(previous, fresh, checkNotNull(accepted.data))
-                val merged = accepted.copy(history = comparison.history)
+                val news = compareNotices(previous, fresh)
+                val merged = accepted.copy(history = comparison.history, seenNotices = news.seen)
                 previous = merged
                 val saved = try {
                     snapshots?.save(LmsSnapshot.from(base, session, merged))
@@ -161,6 +164,16 @@ class LmsRepository(
                         notifyChanges(comparison.changes)
                     } catch (_: SecurityException) {
                         // Notification permission can be revoked while a sync is running.
+                    }
+                }
+                if (saved && news.added.isNotEmpty() && noticeAlertsEnabled()) {
+                    for (notice in news.added) {
+                        if (!matches()) break
+                        try {
+                            notifyNotice(NoticeAlert(noticeToken(base, session, fresh, notice), notice))
+                        } catch (_: SecurityException) {
+                            break // Revoked notification permission must not interrupt deadline scheduling.
+                        }
                     }
                 }
                 // The scheduler has its own persisted fallback. Cached UI rows are not fresh evidence.

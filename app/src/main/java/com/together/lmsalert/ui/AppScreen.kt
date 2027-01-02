@@ -104,6 +104,8 @@ enum class AppTab(val label: String, val icon: ImageVector) {
 fun AppScreen(
     loggedIn: Boolean,
     syncState: SyncState,
+    pendingNotice: String?,
+    onNoticeHandled: () -> Unit,
     syncInterval: String,
     onSyncIntervalChange: (String) -> Unit,
     reminderTimes: Set<String>,
@@ -117,6 +119,9 @@ fun AppScreen(
 ) {
     val fetchResult = syncState.data
     var activeTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+    androidx.compose.runtime.LaunchedEffect(pendingNotice) {
+        if (pendingNotice != null) activeTab = AppTab.HOME
+    }
 
     Scaffold(
         containerColor = AppBackground,
@@ -150,6 +155,8 @@ fun AppScreen(
                 AppTab.HOME -> HomeScreen(
                     loggedIn = loggedIn,
                     syncState = syncState,
+                    pendingNotice = pendingNotice,
+                    onNoticeHandled = onNoticeHandled,
                     onToggleCompletion = onToggleCompletion,
                     onRefresh = onRefresh,
                     onOpenLogin = onOpenLogin,
@@ -421,6 +428,9 @@ private fun SettingsScreen(
     onOpenLogin: () -> Unit,
     onLogout: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preferences = remember(context) { com.together.lmsalert.AppPreferences(context) }
+    var noticeAlerts by remember { mutableStateOf(preferences.noticeAlertsEnabled) }
     var showSyncSheet by remember { mutableStateOf(false) }
     var showReminderSheet by remember { mutableStateOf(false) }
 
@@ -494,6 +504,14 @@ private fun SettingsScreen(
             subtitle = if (reminderTimes.isEmpty()) "알림 없음" else reminderTimes.joinToString(", "),
             onClick = { showReminderSheet = true },
         )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("새 과목 공지 알림", Modifier.weight(1f), color = TextPrimary)
+            Switch(checked = noticeAlerts, onCheckedChange = { enabled ->
+                preferences.noticeAlertsEnabled = enabled
+                noticeAlerts = enabled
+            })
+        }
     }
 
     if (showSyncSheet) {

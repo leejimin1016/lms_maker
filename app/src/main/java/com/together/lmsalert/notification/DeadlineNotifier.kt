@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.together.lmsalert.MainActivity
 import com.together.lmsalert.sync.AssignmentChange
+import com.together.lmsalert.sync.NoticeAlert
 import android.content.pm.PackageManager
 import android.Manifest
 import android.app.PendingIntent
@@ -42,6 +43,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 object NotificationChannels {
+    const val NOTICE_CHANNEL_ID = "lms_new_notices"
     const val CHANGE_CHANNEL_ID = "lms_assignment_changes"
     const val DEADLINE_CHANNEL_ID = "lms_deadlines"
 
@@ -57,6 +59,9 @@ object NotificationChannels {
             }
             manager.createNotificationChannel(channel)
             manager.createNotificationChannel(NotificationChannel(
+                NOTICE_CHANNEL_ID, "새 과목 공지", NotificationManager.IMPORTANCE_DEFAULT,
+            ))
+            manager.createNotificationChannel(NotificationChannel(
                 CHANGE_CHANNEL_ID, "과제 등록·변경·삭제", NotificationManager.IMPORTANCE_DEFAULT,
             ))
         }
@@ -64,6 +69,28 @@ object NotificationChannels {
 }
 
 object LmsNotifier {
+    fun notifyNotice(context: Context, alert: NoticeAlert) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) return
+        val target = Intent(context, MainActivity::class.java)
+            .setAction("com.together.lmsalert.NOTICE." + alert.token)
+            .putExtra(MainActivity.NOTICE_TOKEN, alert.token)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val tap = PendingIntent.getActivity(context, 0, target,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(context, NotificationChannels.NOTICE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("${alert.notice.courseName} · 새 공지")
+            .setContentText(alert.notice.title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(alert.notice.title))
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(alert.token, 0, notification)
+    }
+
     fun notifyChanges(context: Context, changes: List<AssignmentChange>) {
         if (changes.isEmpty()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

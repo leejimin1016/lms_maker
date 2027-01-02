@@ -26,8 +26,53 @@ class SnapshotTest {
         listOf(LmsAnnouncement(3, 1, "A", "test", "body", Instant.EPOCH)), accountId = 11,
     )
     private val notices = mutableListOf<AssignmentChange>()
+    private val alerts = mutableListOf<NoticeAlert>()
+    private var enabled = true
     private fun CoroutineScope.repo(fetch: suspend () -> LmsFetchResult = { error("offline") }) =
-        LmsRepository(this, { school }, fetch, { _, _ -> }, {}, dao, { session }, { notices.addAll(it) })
+        LmsRepository(this, { school }, fetch, { _, _ -> }, {}, dao, { session }, { notices.addAll(it) },
+            noticeAlertsEnabled = { enabled }, notifyNotice = { alerts.add(it) })
+
+    @Test fun failedFirstReadThenConcurrentRefreshAndRestartNotifyOnlyOnce() = runBlocking {
+        repo { data.copy(announcementsFailed = true, announcements = emptyList()) }.refresh()
+        repo { data }.refresh()
+        assertTrue(alerts.isEmpty())
+        val newRow = data.announcements.single().copy(courseId = 2, courseName = "B")
+        val next = data.copy(announcements = data.announcements + newRow + newRow)
+        val shared = repo { next }
+        val manual = async { shared.refresh() }
+        val worker = async { shared.refresh() }
+        awaitAll(manual, worker)
+        repo { data }.refresh()
+        repo { next }.refresh()
+        assertEquals(newRow, alerts.single().notice)
+        val token = alerts.single().token
+        assertEquals(token, noticeToken(school, session, next, newRow))
+        assertNotEquals(token, noticeToken(school, "other", next, newRow))
+        assertNotEquals(token, noticeToken(school, session, next.copy(accountId = 22), newRow))
+        assertNotEquals(token, noticeToken(school, session, next, data.announcements.single()))
+    }
+
+    @Test fun mutingAdvancesHistoryAndAccountSwitchStartsSilent() = runBlocking {
+        val empty = data.copy(announcements = emptyList())
+        repo { empty }.refresh()
+        enabled = false
+        repo { data }.refresh()
+        enabled = true
+        repo { data }.refresh()
+        repo { empty.copy(announcementsFailed = true) }.refresh()
+        repo { data }.refresh()
+        repo { data.copy(accountId = 22, announcements = listOf(data.announcements.single().copy(id = 8))) }.refresh()
+        assertTrue(alerts.isEmpty())
+        repo { data.copy(accountId = 22) }.refresh()
+        assertEquals(data.announcements, alerts.map { it.notice })
+    }
+
+    @Test fun emptyBaselineAndTitleEditDoNotMaskOrRepeatAnAlert() = runBlocking {
+        repo { data.copy(announcements = emptyList()) }.refresh()
+        repo { data }.refresh()
+        repo { data.copy(announcements = listOf(data.announcements.single().copy(title = "edited"))) }.refresh()
+        assertEquals(data.announcements, alerts.map { it.notice })
+    }
 
     @Test fun preUpgradeSnapshotIsUsedAsBaseline() = runBlocking {
         val old = LmsSnapshot(school, session, "CANVAS:11", Json.encodeToString(data), Instant.EPOCH.toString())
