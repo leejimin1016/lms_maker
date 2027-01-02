@@ -1,6 +1,7 @@
 package com.together.lmsalert
 
 import android.content.Context
+import com.together.lmsalert.calendar.PersonalEvent
 import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.api.LmsAdapterFactory
 import com.together.lmsalert.lms.api.LmsApiAdapter
@@ -19,7 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 /**
  * 원본 `LMSAlert.apk` 구조에 맞춘 앱 전역 의존성 컨테이너.
  */
-class AppContainer(context: Context) {
+class AppContainer(context: Context) : MainActions {
     val preferences = AppPreferences(context)
     val cookieStore = PersistentCookieStore(context)
     val cookieJar = WebViewCookieJar(cookieStore)
@@ -40,6 +41,34 @@ class AppContainer(context: Context) {
     }) { apiClient }
     val syncScheduler = SyncScheduler(context)
     val personalEventStore = PersonalEventStore(context)
+
+    override fun initialState() = MainUiState(
+        preferences.syncInterval,
+        preferences.reminderTimes,
+        personalEventStore.loadAll(),
+    )
+
+    override fun restoreSession() = sessionManager.restoreSession()
+
+    override suspend fun logout() {
+        sessionManager.logout()
+    }
+
+    override fun setInterval(label: String) {
+        preferences.syncInterval = label
+        syncScheduler.schedule(label)
+    }
+
+    override suspend fun setReminders(labels: Set<String>) {
+        preferences.reminderTimes = labels
+        deadlineScheduler.settingsChanged()
+    }
+
+    override fun addEvent(event: PersonalEvent): List<PersonalEvent> {
+        val events = personalEventStore.add(event)
+        deadlineScheduler.schedulePersonalEvent(event)
+        return events
+    }
 
     init {
         NotificationChannels.ensureCreated(context)
