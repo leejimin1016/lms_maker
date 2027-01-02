@@ -1,6 +1,7 @@
 package com.together.lmsalert.lms.api
 
 import com.together.lmsalert.lms.model.LmsAnnouncement
+import com.together.lmsalert.lms.model.NoticeFile
 import com.together.lmsalert.lms.model.LmsAssignment
 import com.together.lmsalert.lms.model.LmsCourse
 import com.together.lmsalert.lms.model.SubmissionState
@@ -71,12 +72,20 @@ data class CanvasAssignmentDto(
 }
 
 @Serializable
+data class CanvasNoticeFileDto(
+    val url: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+    val filename: String? = null,
+)
+
+@Serializable
 data class CanvasAnnouncementDto(
     val id: Long,
     val title: String? = null,
     val message: String? = null,
     @SerialName("posted_at") val postedAt: String? = null,
     @SerialName("context_code") val contextCode: String? = null,
+    val attachments: List<CanvasNoticeFileDto>? = null,
     @SerialName("html_url") val htmlUrl: String? = null,
 ) {
     fun toModel(courseNameMap: Map<Long, String>): LmsAnnouncement {
@@ -87,6 +96,11 @@ data class CanvasAnnouncementDto(
             courseName = courseNameMap[courseId] ?: "공지",
             title = title?.takeIf { it.isNotBlank() } ?: "공지 #$id",
             message = message.orEmpty(),
+            attachments = attachments.orEmpty().mapNotNull { file ->
+                file.url?.takeIf { it.isNotBlank() }?.let {
+                    NoticeFile(file.displayName ?: file.filename ?: "첨부파일", it)
+                }
+            },
             postedAt = postedAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
             htmlUrl = htmlUrl,
         )

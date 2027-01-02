@@ -1,7 +1,6 @@
 package com.together.lmsalert.ui
 
 import android.content.Context
-import android.text.Html
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -89,11 +88,11 @@ internal fun HomeScreen(
     var read by remember(account) { mutableStateOf(prefs.getStringSet(account, null).orEmpty()) }
     fun key(n: LmsAnnouncement) = "${n.courseId}:${n.id}"
     val unread = feed.news.filterNot { key(it) in read }
-    var detail by remember { mutableStateOf<LmsAnnouncement?>(null) }
+    var detail by remember(account) { mutableStateOf<LmsAnnouncement?>(null) }
     val showNews: (LmsAnnouncement) -> Unit = { n ->
         read = read + key(n)
         prefs.edit().putStringSet(account, read).apply()
-        if (n.htmlUrl.isNullOrBlank()) detail = n else open(n.htmlUrl)
+        detail = n
     }
     val noData = if (!loggedIn) "로그인 후 확인할 수 있어요." else syncStatus ?: "조회 결과가 없어요."
     val taskEmpty = when {
@@ -210,10 +209,7 @@ internal fun HomeScreen(
         }
     }
     detail?.let { n ->
-        AlertDialog(onDismissRequest = { detail = null }, title = { Text(n.title) },
-            text = { Text(Html.fromHtml(n.message, Html.FROM_HTML_MODE_COMPACT).toString()
-                .ifBlank { "학교 LMS에서 내용을 확인해 주세요." }, Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = { TextButton({ detail = null }) { Text("닫기") } })
+        NoticeDetail(n, onOpenLink = open, onDismiss = { detail = null })
     }
 }
 

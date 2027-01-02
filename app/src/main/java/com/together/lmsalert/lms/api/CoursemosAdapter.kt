@@ -3,6 +3,7 @@ package com.together.lmsalert.lms.api
 import com.together.lmsalert.lms.LmsConfig
 import com.together.lmsalert.lms.auth.WebViewCookieJar
 import com.together.lmsalert.lms.model.LmsAnnouncement
+import com.together.lmsalert.lms.model.NoticeFile
 import com.together.lmsalert.lms.model.LmsAssignment
 import com.together.lmsalert.lms.model.LmsCourse
 import com.together.lmsalert.lms.model.LmsFetchResult
@@ -107,6 +108,11 @@ class CoursemosAdapter(
                             courseName = course.name,
                             title = title,
                             message = message,
+                            attachments = (obj["attachments"] as? JsonArray).orEmpty().mapNotNull { entry ->
+                                val file = entry as? JsonObject ?: return@mapNotNull null
+                                val url = file["fileurl"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                                NoticeFile(file["filename"]?.jsonPrimitive?.contentOrNull ?: "첨부파일", url)
+                            },
                             postedAt = created?.let { Instant.ofEpochSecond(it) },
                             htmlUrl = "${LmsConfig.baseUrl}mod/forum/discuss.php?d=$id",
                         ),

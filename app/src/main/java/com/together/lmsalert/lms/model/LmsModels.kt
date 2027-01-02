@@ -79,6 +79,13 @@ data class LmsAnnouncement(
     @Serializable(with = InstantSerializer::class)
     val postedAt: Instant? = null,
     val htmlUrl: String? = null,
+    val attachments: List<NoticeFile> = emptyList(),
+)
+
+@Serializable
+data class NoticeFile(
+    val name: String,
+    val url: String,
 )
 
 /**
